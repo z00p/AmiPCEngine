@@ -2,7 +2,7 @@
 
 AmiPCEngine is a PC Engine / TurboGrafx-16 emulator for AGA Amigas, by
 Juan Antonio Gomez Galvez and z00p, written in 68020+ assembly. It plays HuCard
-games (`.pce` files) and, in beta, CD-ROM games (a `.cue` with BIN or ISO
+games (`.pce` files) and CD-ROM games (a `.cue` with BIN or ISO
 files), and drives the Amiga's custom chips directly, or a
 Picasso96 (RTG) screen such as a PiStorm's HDMI output. Without AGA (an A500
 with a PiStorm, for example) it runs on RTG.
@@ -43,8 +43,9 @@ manual is [docs/package/ReadMe.txt](docs/package/ReadMe.txt): requirements,
 the menu, keys and pads, and the limits.
 
 Tested by us on an A1200 with a PiStorm (RTG and AGA) and in WinUAE. Not
-tested on a real 68060 card. Not all games work. CD-ROM games are in beta.
-Not supported: Arcade Card games, SuperGrafx.
+tested on a real 68060 card. Not all games work. CD games need plenty of
+Fast RAM (the disc goes into RAM). The Arcade Card is in beta. Not
+supported: SuperGrafx.
 
 ## Building
 
@@ -66,7 +67,7 @@ Not supported: Arcade Card games, SuperGrafx.
   default. The switch block is at the top of `src/Main.asm`. `-DDbgRows=1`
   draws timing rows at the top of the screen
   (see `docs/package/Debug rows.txt`).
-- Release package: `python tools/make_release.py --build --version 2.6`
+- Release package: `python tools/make_release.py --build --version 2.7`
   builds the release binary and stages the drawer; the archive is made with
   the Amiga's own `lha`.
 
@@ -83,7 +84,7 @@ Not supported: Arcade Card games, SuperGrafx.
 ## Credit
 
 - **AmiPCEngine:** Juan Antonio Gomez Galvez (GUS Entertainment).
-- **Versions 1.0 to 2.6:** z00p.
+- **Versions 1.0 to 2.7:** z00p.
 - **Web and menu graphics:** Multivac.
 - **CD32 pad reading:** Afrotechmods / FAmiga.
 - **Thanks:** Zener and Sandman, and reassembler for his guidance and direction.
@@ -91,7 +92,7 @@ Not supported: Arcade Card games, SuperGrafx.
 
 ## Licence
 
-AmiPCEngine is freeware by Juan Antonio Gomez Galvez. Versions 1.0 to 2.6, by
+AmiPCEngine is freeware by Juan Antonio Gomez Galvez. Versions 1.0 to 2.7, by
 z00p, are community updates made and published with his permission. See [NOTICE.md](NOTICE.md).
 
 ## Trademarks

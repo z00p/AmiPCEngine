@@ -28,6 +28,7 @@ MIXK	= 677266168	; 2^22 * 3579545 / 3546895 * MIXPER: phase step = (MIXK / F) <<
 	ENDC
 
 	SECTION	MixCode,CODE
+ProfMixStart:				; ProfOn range (Main.asm ProfRanges)
 
 ; Main loop, at the end of a PCE frame. Keeps all registers.
 	CNOP	0,8
@@ -117,7 +118,12 @@ PSGMixFrame:
 	SUB.W	DbgLast,D0
 	MOVE.W	D1,DbgLast
 	AND.L	#$FFFF,D0
+	IFNE	DbgFrom
+	CMP.L	#DbgFrom,AutoFrames	; the scene's play only, as the debug-row sums
+	BCS.S	.nm
+	ENDC
 	ADD.L	D0,MixLines
+.nm:
 	ENDC
 	MOVEM.L	(SP)+,D0-D7/A0-A6
 	RTS
@@ -1032,6 +1038,7 @@ MixGain:
 	DC.W	1,1,1,1,1,1,0,0,0,0,0,0
 	DC.W	0,0,0,0,0,0,0,0,0,0,0,0
 	DC.W	0,0,0
+ProfMixEnd:
 
 	IFNE	SndStat
 	SECTION	MixVars,DATA

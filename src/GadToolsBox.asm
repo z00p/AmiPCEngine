@@ -903,7 +903,11 @@ MainMenuWTitle:
 	IFEQ	NO_REL25
 	IFEQ	NO_REL251
 	IFEQ	NO_REL26
+	IFEQ	NO_REL27
+    DC.B    'AmiPC-Engine Emulator v2.7'
+	ELSE
     DC.B    'AmiPC-Engine Emulator v2.6'
+	ENDC
 	ELSE
     DC.B    'AmiPC-Engine Emulator v2.5.1'
 	ENDC
@@ -951,7 +955,11 @@ MainMenuWTitle:
 	IFEQ	NO_REL25
 	IFEQ	NO_REL251
 	IFEQ	NO_REL26
+	IFEQ	NO_REL27
+    DC.B    'AmiPC-Engine Emulator v2.7'
+	ELSE
     DC.B    'AmiPC-Engine Emulator v2.6'
+	ENDC
 	ELSE
     DC.B    'AmiPC-Engine Emulator v2.5.1'
 	ENDC
@@ -2054,7 +2062,11 @@ AboutIText0:
 	IFEQ	NO_REL25
 	IFEQ	NO_REL251
 	IFEQ	NO_REL26
+	IFEQ	NO_REL27
+    DC.B    'AmiPC-Engine Emulator v2.7',0
+	ELSE
     DC.B    'AmiPC-Engine Emulator v2.6',0
+	ENDC
 	ELSE
     DC.B    'AmiPC-Engine Emulator v2.5.1',0
 	ENDC
@@ -2101,7 +2113,11 @@ AboutIText1:
 	IFEQ	NO_REL25
 	IFEQ	NO_REL251
 	IFEQ	NO_REL26
+	IFEQ	NO_REL27
+    DC.B    '(3 December 2026)',0
+	ELSE
     DC.B    '(28 November 2026)',0
+	ENDC
 	ELSE
     DC.B    '(26 November 2026)',0
 	ENDC
@@ -2148,7 +2164,11 @@ AboutITextZ:
 	IFEQ	NO_REL25
 	IFEQ	NO_REL251
 	IFEQ	NO_REL26
+	IFEQ	NO_REL27
+    DC.B    'Version 2.7: z00p',0
+	ELSE
     DC.B    'Version 2.6: z00p',0
+	ENDC
 	ELSE
     DC.B    'Version 2.5.1: z00p',0
 	ENDC
@@ -2747,6 +2767,43 @@ MainMenuNewTone2:
     DC.L    3,0
 	ENDC
 	ENDC
+	IFEQ	PalMenuOff
+    DC.B    1,0			; RTG colours: one of two ticked (PonPrefs, PalPick0/1)
+    DC.L    MainMenuMNamePal
+    DC.L    0
+    DC.W    $0000
+    DC.L    0,0
+MainMenuNewPal0:
+    DC.B    2,0
+    DC.L    MainMenuMNamePal0
+    DC.L    0
+    DC.W    $0001
+    DC.L    2,0
+MainMenuNewPal1:
+    DC.B    2,0
+    DC.L    MainMenuMNamePal1
+    DC.L    0
+    DC.W    $0001
+    DC.L    1,0
+	IFNE	PalBoth
+    DC.B    2,0			; -----
+    DC.L    $FFFFFFFF,0
+    DC.W    0
+    DC.L    0,0
+MainMenuNewPal2:
+    DC.B    2,0
+    DC.L    MainMenuMNamePal2
+    DC.L    0
+    DC.W    $0001
+    DC.L    1<<4,0
+MainMenuNewPal3:
+    DC.B    2,0
+    DC.L    MainMenuMNamePal3
+    DC.L    0
+    DC.W    $0001
+    DC.L    1<<3,0
+	ENDC
+	ENDC
     DC.B    0,0
     DC.L    0
     DC.L    0
@@ -2835,6 +2892,29 @@ MainMenuMNameTone1:
     DC.B    'Soft (4.5 kHz)',0
 MainMenuMNameTone2:
     DC.B    'Warm (A1200 filter)',0
+	IFEQ	PalMenuOff
+MainMenuMNamePal:
+	IFEQ	NO_AGCCONS
+    DC.B    'Colours  ',0
+	ELSE
+    DC.B    'RTG colours  ',0
+	ENDC
+	IFNE	PalBoth
+MainMenuMNamePal0:
+    DC.B    'RTG Console',0
+MainMenuMNamePal1:
+    DC.B    'RTG Straight RGB',0
+MainMenuMNamePal2:
+    DC.B    'AGA Console',0
+MainMenuMNamePal3:
+    DC.B    'AGA Straight RGB',0
+	ELSE
+MainMenuMNamePal0:
+    DC.B    'Console',0
+MainMenuMNamePal1:
+    DC.B    'Straight RGB',0
+	ENDC
+	ENDC
 
 MainMenuMName17:
     DC.B    'Insert Cartridge',0
@@ -3460,6 +3540,9 @@ MainMenuDN:
     move.l  d0,MainMenuWnd
     tst.l   d0
     beq     MainMenuWError
+	IFEQ	TgOff
+	jsr	bm_tgadd		; d0 = the window: the big menu's title bar gadgets
+	ENDC
     move.l   MainMenuWnd,a0
     move.l   MainMenuMenus,a1
     jsr      SetMenuStrip(a6)
@@ -3510,6 +3593,9 @@ MainMenuNMenu:
 	ENDC
     jsr     CloseWindow(a6)
     move.l  #0,MainMenuWnd
+	IFEQ	TgOff
+	jsr	bm_tgfree		; their gadgets and images, after CloseWindow
+	ENDC
 MainMenuNWnd:
     move.l  _GadToolsBase,a6
     move.l  MainMenuGList,a0
@@ -3712,6 +3798,9 @@ HelpPageDN:
     move.l  d0,HelpPageWnd
     tst.l   d0
     beq     HelpPageWError
+	IFEQ	TgOff
+	jsr	bm_tgadd		; d0 = the window: the big menu's title bar gadgets
+	ENDC
     move.l  _GadToolsBase,a6
     move.l  HelpPageWnd,a0
     suba.l  a1,a1
@@ -3739,6 +3828,9 @@ CloseHelpPageWindow:
     beq     HelpPageNWnd
     jsr     CloseWindow(a6)
     move.l  #0,HelpPageWnd
+	IFEQ	TgOff
+	jsr	bm_tgfree		; their gadgets and images, after CloseWindow
+	ENDC
 HelpPageNWnd:
     move.l  _GadToolsBase,a6
     move.l  HelpPageGList,a0
@@ -3884,6 +3976,9 @@ AboutDN:
     move.l  d0,AboutWnd
     tst.l   d0
     beq     AboutWError
+	IFEQ	TgOff
+	jsr	bm_tgadd		; d0 = the window: the big menu's title bar gadgets
+	ENDC
     move.l  _GadToolsBase,a6
     move.l  AboutWnd,a0
     suba.l  a1,a1
@@ -3911,6 +4006,9 @@ CloseAboutWindow:
     beq     AboutNWnd
     jsr     CloseWindow(a6)
     move.l  #0,AboutWnd
+	IFEQ	TgOff
+	jsr	bm_tgfree		; their gadgets and images, after CloseWindow
+	ENDC
 AboutNWnd:
     move.l  _GadToolsBase,a6
     move.l  AboutGList,a0
@@ -4056,6 +4154,9 @@ MC68020DN:
     move.l  d0,MC68020Wnd
     tst.l   d0
     beq     MC68020WError
+	IFEQ	TgOff
+	jsr	bm_tgadd		; d0 = the window: the big menu's title bar gadgets
+	ENDC
     move.l  _GadToolsBase,a6
     move.l  MC68020Wnd,a0
     suba.l  a1,a1
@@ -4083,6 +4184,9 @@ CloseMC68020Window:
     beq     MC68020NWnd
     jsr     CloseWindow(a6)
     move.l  #0,MC68020Wnd
+	IFEQ	TgOff
+	jsr	bm_tgfree		; their gadgets and images, after CloseWindow
+	ENDC
 MC68020NWnd:
     move.l  _GadToolsBase,a6
     move.l  MC68020GList,a0
@@ -4228,6 +4332,9 @@ OverwriteDN:
     move.l  d0,OverwriteWnd
     tst.l   d0
     beq     OverwriteWError
+	IFEQ	TgOff
+	jsr	bm_tgadd		; d0 = the window: the big menu's title bar gadgets
+	ENDC
     move.l  _GadToolsBase,a6
     move.l  OverwriteWnd,a0
     suba.l  a1,a1
@@ -4255,6 +4362,9 @@ CloseOverwriteWindow:
     beq     OverwriteNWnd
     jsr     CloseWindow(a6)
     move.l  #0,OverwriteWnd
+	IFEQ	TgOff
+	jsr	bm_tgfree		; their gadgets and images, after CloseWindow
+	ENDC
 OverwriteNWnd:
     move.l  _GadToolsBase,a6
     move.l  OverwriteGList,a0
@@ -4400,6 +4510,9 @@ QuitDN:
     move.l  d0,QuitWnd
     tst.l   d0
     beq     QuitWError
+	IFEQ	TgOff
+	jsr	bm_tgadd		; d0 = the window: the big menu's title bar gadgets
+	ENDC
     move.l  _GadToolsBase,a6
     move.l  QuitWnd,a0
     suba.l  a1,a1
@@ -4427,6 +4540,9 @@ CloseQuitWindow:
     beq     QuitNWnd
     jsr     CloseWindow(a6)
     move.l  #0,QuitWnd
+	IFEQ	TgOff
+	jsr	bm_tgfree		; their gadgets and images, after CloseWindow
+	ENDC
 QuitNWnd:
     move.l  _GadToolsBase,a6
     move.l  QuitGList,a0
@@ -4608,6 +4724,9 @@ CheatDN:
     move.l  d0,CheatWnd
     tst.l   d0
     beq     CheatWError
+	IFEQ	TgOff
+	jsr	bm_tgadd		; d0 = the window: the big menu's title bar gadgets
+	ENDC
     move.l  _GadToolsBase,a6
     move.l  CheatWnd,a0
     suba.l  a1,a1
@@ -4635,6 +4754,9 @@ CloseCheatWindow:
     beq     CheatNWnd
     jsr     CloseWindow(a6)
     move.l  #0,CheatWnd
+	IFEQ	TgOff
+	jsr	bm_tgfree		; their gadgets and images, after CloseWindow
+	ENDC
 CheatNWnd:
     move.l  _GadToolsBase,a6
     move.l  CheatGList,a0
@@ -4780,6 +4902,9 @@ ImpErrorDN:
     move.l  d0,ImpErrorWnd
     tst.l   d0
     beq     ImpErrorWError
+	IFEQ	TgOff
+	jsr	bm_tgadd		; d0 = the window: the big menu's title bar gadgets
+	ENDC
     move.l  _GadToolsBase,a6
     move.l  ImpErrorWnd,a0
     suba.l  a1,a1
@@ -4807,6 +4932,9 @@ CloseImpErrorWindow:
     beq     ImpErrorNWnd
     jsr     CloseWindow(a6)
     move.l  #0,ImpErrorWnd
+	IFEQ	TgOff
+	jsr	bm_tgfree		; their gadgets and images, after CloseWindow
+	ENDC
 ImpErrorNWnd:
     move.l  _GadToolsBase,a6
     move.l  ImpErrorGList,a0

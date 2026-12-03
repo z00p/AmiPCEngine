@@ -413,6 +413,16 @@ BucleMenu:
 ; ------------------------------------------
 	LEA	MainMenuPunts,A1
 	BSR	Control
+	IFEQ	NO_QUITASK
+	IFEQ	NO_LUPA
+	TST.B	LupaQuit
+	BNE.S	QuitAskDone		; ONEGAME: no question, the program quits
+	ENDC
+	BSR	QuitAsk			; Exit, Project > Quit, the close gadget: Yes / No
+	TST.B	QuitYes
+	BEQ	BucleMenu
+QuitAskDone:
+	ENDC
 ; ------------------------------------------
 	BSR	CloseMainMenuWindow
 ; ------------------------------------------
@@ -458,6 +468,32 @@ About:
 	BSR	CloseAboutWindow
 	BSR	EnaMouse
 	RTS
+
+; ------------------------------------------
+; ******************************************
+; ------------------------------------------
+	IFEQ	NO_QUITASK
+; the Quit window: QuitYes set by its Yes gadget (no window: quit, as before)
+QuitAsk:
+	SF	QuitYes
+	BSR	DisMouse
+	MOVEM.L	MCeros,D0-D7/A0-A6
+	JSR	OpenQuitWindow
+	TST.L	QuitWnd
+	BEQ.S	.nownd
+	LEA	QuitPunts,A1
+	BSR	Control
+	JSR	CloseQuitWindow
+	BSR	EnaMouse
+	RTS
+.nownd:	ST	QuitYes
+	BSR	EnaMouse
+	RTS
+QuitSi:	ST	QuitYes
+	BRA	ControlSalir
+QuitYes:	DC.B	0
+	EVEN
+	ENDC
 
 ; ------------------------------------------
 ; ******************************************
@@ -926,11 +962,16 @@ SiRawCartSize:
 	MOVE.W	PagCart,D0
 ;;	AND.W	#$FF,D0
 	BEQ.S	InCalRom1
+	IFEQ	NO_ROMKB
+	BSR	RomKbText		; the card's size, 8 KB a bank
+	MOVE.L	A0,MainMenuText9+$C
+	ELSE
 InCalRom:
 	ADDQ.W	#1,D1
 	LSR.W	#1,D0
 	BCC.S	InCalRom
 	MOVE.L	(TipoROM.W,PC,D1.W*4),MainMenuText9+$C
+	ENDC
 InCalRom1:
 
 
@@ -1069,6 +1110,11 @@ MiraCartSize:
 	MOVE.L	D0,D1
 	AND.L	#$0200,D1
 	SNE	RawCartSize
+	IFEQ	NO_CARTCHK
+	MOVE.L	D0,D1			; a HuCard dump is whole 8 KB banks, maybe a 512-byte header in front
+	AND.L	#$1C00,D1		; and a few stray bytes at the end (Clouds 'n Crows: 16): 1 KB or more
+	BNE.S	NoOkCartCon		; over the banks is no HuCard (an archive, a program, a picture)
+	ENDC
 
 ;	BFTST	D0{17:15}		; mira mínimo 32Kb
 ;	BEQ.S	NoOkCartCon
@@ -1240,6 +1286,31 @@ TipoROM:
 	DC.L	tTipoROM7
 
 tTipoROM:	DC.B	"------",0
+	IFEQ	NO_ROMKB
+tRomKb:		DC.B	"      "		; digits, filled from the right
+tRomKbEnd:	DC.B	"Kb",0
+	EVEN
+; D0.W = 8 KB banks -> A0 = the size as text, "  16Kb" .. "2560Kb" (four places, more if it needs them)
+RomKbText:
+	MOVEQ	#0,D1
+	MOVE.W	D0,D1
+	LSL.L	#3,D1			; KB
+	LEA	tRomKbEnd,A0
+.dig:	DIVU	#10,D1			; (at most 524280 KB: the quotient fits a word)
+	SWAP	D1
+	ADD.B	#'0',D1
+	MOVE.B	D1,-(A0)
+	CLR.W	D1
+	SWAP	D1
+	TST.L	D1
+	BNE.S	.dig
+	LEA	tRomKbEnd-4,A1
+.pad:	CMP.L	A1,A0
+	BLS.S	.x
+	MOVE.B	#' ',-(A0)
+	BRA.S	.pad
+.x:	RTS
+	ENDC
 tTipoROM0:	DC.B	"  16Kb",0
 tTipoROM1:	DC.B	"  32Kb",0
 tTipoROM2:	DC.B	"  64Kb",0
@@ -1635,7 +1706,75 @@ PonPrefs:
 .tt:	BSET	#0,(A0)
 	ENDC
 	ENDC
+	IFEQ	PalMenuOff
+	BCLR	#0,MainMenuNewPal0+10	; RTG colours: its tick (prefs $10 bits 0-1: 1 Console, 2 Straight RGB, 0 the default)
+	BCLR	#0,MainMenuNewPal1+10
+	MOVE.B	$10(A5),D0
+	IFEQ	NO_AGCCONS
+	BSR	PonPalAga
+	MOVE.B	$10(A5),D0
+	AND.B	#3,D0
+	CMP.B	#3,D0
+	BNE.S	.pal0
+	AND.B	#$FC,$10(A5)		; 3: the default
+	MOVEQ	#0,D0
+	ELSE
+	CMP.B	#3,D0
+	BLO.S	.pal0
+	CLR.B	$10(A5)			; anything else: the default
+	MOVEQ	#0,D0
+	ENDC
+.pal0:	TST.B	D0
+	BNE.S	.pal1
+	MOVEQ	#2-RTGCONS,D0		; the default: Console with RTGCONS=1, else Straight RGB
+.pal1:
+	IFNE	PalRun
+	TST.B	RtgWant			; this run's pair only: on AGA its tick is AGA's value
+	BNE.S	.palr
+	BSR	PonPalAga		; D0 = 1 Console, 2 Straight RGB
+.palr:
+	ENDC
+	LEA	MainMenuNewPal0+10,A0
+	CMP.B	#1,D0
+	BEQ.S	.pal2
+	LEA	MainMenuNewPal1+10,A0
+.pal2:	BSET	#0,(A0)
+	ENDC
 	RTS
+	IFEQ	PalMenuOff
+	IFEQ	NO_AGCCONS
+; PonPalAga (PonPrefs, A5 = prefs): AGA colours' tick (prefs $10 bits 2-3: 1 Console, 2 Straight RGB, 0 the
+; default AGACONS); bits 4-7 set or a field of 3: that part back to the default.
+PonPalAga:
+	IFNE	PalBoth
+	BCLR	#0,MainMenuNewPal2+10
+	BCLR	#0,MainMenuNewPal3+10
+	ENDC
+	MOVE.B	$10(A5),D0
+	AND.B	#$F0,D0
+	BEQ.S	.a0
+	CLR.B	$10(A5)			; bits 4-7: never written, the whole byte back to the defaults
+.a0:	MOVE.B	$10(A5),D0
+	LSR.B	#2,D0
+	AND.B	#3,D0
+	CMP.B	#3,D0
+	BNE.S	.a1
+	AND.B	#$F3,$10(A5)		; 3: the default
+	MOVEQ	#0,D0
+.a1:	TST.B	D0
+	BNE.S	.a2
+	MOVEQ	#2-AGACONS,D0		; the default: Console with AGACONS=1, else Straight RGB
+.a2:
+	IFNE	PalBoth
+	LEA	MainMenuNewPal2+10,A0
+	CMP.B	#1,D0
+	BEQ.S	.a3
+	LEA	MainMenuNewPal3+10,A0
+.a3:	BSET	#0,(A0)
+	ENDC
+	RTS
+	ENDC
+	ENDC
 PonCycle:
 	MOVE.L	#$8008000F,D1		; GTCY_Active
 PonTag:
@@ -3182,6 +3321,11 @@ Control:
 	BSR	SavePrefs		; as Project > Save Prefs
 	BSR	About
 	ENDC
+	IFEQ	MenuShow-8
+	IFEQ	NO_QUITASK
+	BSR	QuitAsk			; as Exit (the answer is not used)
+	ENDC
+	ENDC
 	IFEQ	MenuShow-7
 	MOVEQ	#1,D0			; as the Display gadget's Pick mode... (the colour program on RTG)
 	BSR	DispMode
@@ -3452,6 +3596,9 @@ PunterosMenu:
 	IFEQ	NO_TONE
 	DC.L	MenuTone
 	ENDC
+	IFEQ	PalMenuOff
+	DC.L	MenuPal
+	ENDC
 	DC.L	0,0
 MenuProject:
 	DC.L	About			; About
@@ -3519,6 +3666,62 @@ TonePick1:
 TonePick2:
 	MOVE.B	#2,DirPrefs+$1D
 	RTS
+	ENDC
+	ENDC
+	IFEQ	PalMenuOff
+MenuPal:
+	DC.L	PalPick0		; (RTG) Console
+	DC.L	PalPick1		; (RTG) Straight RGB
+	IFNE	PalBoth
+	DC.L	ControlRET		; -----
+	DC.L	PalPick2		; AGA Console
+	DC.L	PalPick3		; AGA Straight RGB
+; PalPick0-3: prefs $10 bits 0-1 RTG colours (RtgMkCol), bits 2-3 AGA colours (AgcCons): 1 Console,
+; 2 Straight RGB, from the next Power ON / Continue.
+PalPick0:
+	AND.B	#$0C,DirPrefs+$10
+	OR.B	#1,DirPrefs+$10
+	RTS
+PalPick1:
+	AND.B	#$0C,DirPrefs+$10
+	OR.B	#2,DirPrefs+$10
+	RTS
+PalPick2:
+	AND.B	#$03,DirPrefs+$10
+	OR.B	#1<<2,DirPrefs+$10
+	RTS
+PalPick3:
+	AND.B	#$03,DirPrefs+$10
+	OR.B	#2<<2,DirPrefs+$10
+	RTS
+	ELSE
+	IFNE	PalRun
+; PalPick0/1: this run's colours, 1 Console, 2 Straight RGB, from the next Power ON / Continue: on RTG (RtgWant)
+; prefs $10 bits 0-1 (RtgMkCol), on AGA bits 2-3 (AgcCons); the other display's choice stays.
+PalPick0:
+	MOVEQ	#1,D0
+	BRA.S	PalPickR
+PalPick1:
+	MOVEQ	#2,D0
+PalPickR:
+	TST.B	RtgWant
+	BNE.S	.r
+	LSL.B	#2,D0
+	AND.B	#$03,DirPrefs+$10
+	OR.B	D0,DirPrefs+$10
+	RTS
+.r:	AND.B	#$0C,DirPrefs+$10
+	OR.B	D0,DirPrefs+$10
+	RTS
+	ELSE
+; PalPick0/1: RTG colours (prefs $10: 1 Console, 2 Straight RGB), from the next Power ON / Continue (RtgMkCol).
+PalPick0:
+	MOVE.B	#1,DirPrefs+$10
+	RTS
+PalPick1:
+	MOVE.B	#2,DirPrefs+$10
+	RTS
+	ENDC
 	ENDC
 	ENDC
 	ELSE
@@ -3656,6 +3859,10 @@ MainMenuValues:
 	DC.L	QuitGadgets
 	DC.L	Quit_CNT-1
 QuitPunts:
+	IFEQ	NO_QUITASK
+	DC.L	GD_QuitYes,QuitSi
+	DC.L	GD_QuitNo,ControlSalir
+	ENDC
 ;	DC.L	GD_QuitYes,ControlSalir
 ;	DC.L	GD_QuitNo,NoQuit
 	DC.L	0,0

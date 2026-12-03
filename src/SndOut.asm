@@ -73,6 +73,7 @@ SST_FILL	= 28		; .l x SND_BLOCKS: frames by blocks waiting at SndFrame
 SST_SIZE	= 28+4*SND_BLOCKS
 
 	SECTION	SndCode,CODE
+ProfSndStart:				; ProfOn range (Main.asm ProfRanges)
 
 	CNOP	0,4
 SndOpen:
@@ -425,6 +426,7 @@ SndStIrq:
 	MOVE.L	D0,SndStExp
 	RTS
 	ENDC
+ProfSndEnd:
 
 	SECTION	SndBss,BSS
 	CNOP	0,4

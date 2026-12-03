@@ -204,6 +204,9 @@ DbgFrame:
 	MOVE.W	D0,D1
 	SUB.W	DbgFrameT0,D1		; lines since the previous frame started
 	MOVE.W	D0,DbgFrameT0
+	IFNE	PerfLog
+	MOVE.W	D1,D3			; lines this frame, for DbgPerfRec
+	ENDC
 	CMP.W	DbgWorst,D1
 	BLS.S	.nw
 	MOVE.W	D1,DbgWorst
@@ -214,7 +217,11 @@ DbgFrame:
 	CMP.L	#2,D2
 	BCS.S	.nl
 	ADDQ.W	#1,DbgLate
-.nl:	SUB.L	DbgWinVb,D1
+.nl:
+	IFNE	PerfLog
+	BSR	DbgPerfRec		; D3.w = lines this frame, D2.l = vblanks since the last frame
+	ENDC
+	SUB.L	DbgWinVb,D1
 	CMP.L	#50,D1
 	BCS	.out
 ; window over: latch, clear, draw
@@ -252,6 +259,10 @@ DbgFrame:
 .c:	CLR.W	(A0)+
 	DBF	D1,.c
 	CLR.W	DbgWorst
+	IFNE	PerfLog
+	CLR.L	PfWait
+	CLR.L	PfCpu
+	ENDC
 	IFEQ	NO_RTG
 	TST.B	RtgOn
 	BEQ.S	.aga
@@ -489,6 +500,12 @@ DbgOut:		DS.W	14
 	IFNE	AutoExit
 ; AutoExit + DbgRows: the windows' figures over the whole run, for AmiPCE.result (tools/a1200run.py).
 DbgAutoSum:
+	IFNE	DbgFrom
+	CMP.L	#DbgFrom,AutoFrames	; start-up, loading, intro: not summed
+	BCC.S	.go
+	RTS
+.go:
+	ENDC
 	MOVEM.L	D0-D1/A0-A1,-(SP)
 	LEA	DbgOut,A0
 	LEA	DbgAuto,A1
@@ -514,6 +531,93 @@ DbgAutoSum:
 .nf:	ADDQ.L	#1,4(A1)		; windows
 	MOVEM.L	(SP)+,D0-D1/A0-A1
 	RTS
+
+	IFNE	PerfLog
+	IFEQ	AutoExit
+	FAIL	PerfLog needs AutoExit
+	ENDC
+; DbgPerfRec: one record a PCE frame for PROGDIR:AmiPCE.perf (8 bytes, from DbgFrame): lines in the
+; frame (start to start), work lines (lines - WAIT - DLAY), CPU lines, compose lines (RTG + BG + SPR)
+; with bit 15 set when the frame took 2 or more vertical blanks (LATE). D3.w = lines, D2.l = vblanks.
+DbgPerfRec:
+	MOVEM.L	D0-D1/A1,-(SP)
+	MOVE.L	PerfLogPtr,A1
+	CMP.L	#PerfLogEnd-8,A1
+	BHI.S	.x
+	MOVE.W	D3,(A1)+
+	MOVE.W	DbgWait,D0
+	SUB.W	PfWait,D0
+	MOVE.W	DbgDelay,D1
+	SUB.W	PfDelay,D1
+	ADD.W	D1,D0
+	MOVE.W	D3,D1
+	SUB.W	D0,D1
+	MOVE.W	D1,(A1)+		; work
+	MOVE.W	DbgCpu,D0
+	SUB.W	PfCpu,D0
+	MOVE.W	D0,(A1)+		; CPU
+	MOVE.W	DbgRtg,D0
+	ADD.W	DbgBg,D0
+	ADD.W	DbgSpr,D0
+	SUB.W	PfComp,D0
+	AND.W	#$7FFF,D0
+	CMP.L	#2,D2
+	BCS.S	.nl
+	OR.W	#$8000,D0
+.nl:	MOVE.W	D0,(A1)+		; compose | late
+	MOVE.L	A1,PerfLogPtr
+.x:	MOVE.W	DbgWait,PfWait
+	MOVE.W	DbgDelay,PfDelay
+	MOVE.W	DbgCpu,PfCpu
+	MOVE.W	DbgRtg,D0
+	ADD.W	DbgBg,D0
+	ADD.W	DbgSpr,D0
+	MOVE.W	D0,PfComp
+	MOVEM.L	(SP)+,D0-D1/A1
+	RTS
+PfWait:		DC.W	0		; the sums at the last record (cleared with the window's sums)
+PfDelay:	DC.W	0
+PfCpu:		DC.W	0
+PfComp:		DC.W	0
+PerfLogPtr:	DC.L	PerfLogBuf+8	; after the header
+
+; PerfLogWrite: at the end of an AutoExit run (OS alive): "PERF", record count, then the records.
+PerfLogWrite:
+	MOVEM.L	D0-D7/A0-A6,-(SP)
+	LEA	PerfLogBuf,A0
+	MOVE.L	PerfLogPtr,D0
+	SUB.L	A0,D0
+	SUB.L	#8,D0
+	LSR.L	#3,D0
+	MOVE.L	#$50455246,(A0)	; "PERF"
+	MOVE.L	D0,4(A0)
+	MOVE.L	$4.W,A6
+	LEA	AutoDosName,A1
+	MOVEQ	#0,D0
+	JSR	-$228(A6)		; OpenLibrary
+	TST.L	D0
+	BEQ.S	.x
+	MOVE.L	D0,A6
+	MOVE.L	#PerfLogName,D1
+	MOVE.L	#1006,D2		; MODE_NEWFILE
+	JSR	-30(A6)			; Open
+	MOVE.L	D0,D4
+	BEQ.S	.cl
+	MOVE.L	D4,D1
+	MOVE.L	#PerfLogBuf,D2
+	MOVE.L	PerfLogPtr,D3
+	SUB.L	D2,D3
+	JSR	-48(A6)			; Write
+	MOVE.L	D4,D1
+	JSR	-36(A6)			; Close
+.cl:	MOVE.L	A6,A1
+	MOVE.L	$4.W,A6
+	JSR	-$19E(A6)		; CloseLibrary
+.x:	MOVEM.L	(SP)+,D0-D7/A0-A6
+	RTS
+PerfLogName:	DC.B	"PROGDIR:AmiPCE.perf",0
+	EVEN
+	ENDC
 
 ; DbgAutoFill: the text, from AutoWriteResult.
 DbgAutoFill:

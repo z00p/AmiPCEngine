@@ -4,6 +4,32 @@ AmiPCEngine is built from the sources of AmiPC-Engine v0.5 (June 1st,
 2021) by Juan Antonio Gomez Galvez. This file lists what changed for the
 user, grouped. His v0.3 preview (Aminet, 2020) had fewer features still.
 
+## New in 2.7
+
+- Colours menu: Console or Straight RGB, for the display in use (the
+  RTG icon sets RTG's choice, the AGA icon AGA's, each kept on its
+  own). Console mixes the colours the way the console's own video output does (measured
+  from a reference emulator): a little less saturated, blue a little
+  weaker, greys and white unchanged. Straight RGB shows each level
+  as it is, as in 2.6. The defaults are RTG Console and AGA Straight
+  RGB. On AGA, Console is rounded to the AGA's 12-bit colours, and no
+  two PC Engine colours end up the same. A new choice applies at the
+  next Power ON or Continue; Save Prefs keeps both.
+- RTG: sprites are drawn faster. The busiest games need about a fifth
+  less time for the RTG picture (Blazing Lazers, Out Run). The
+  pictures are the same.
+- Exit, Project > Quit and the main window's close gadget ask "Are
+  you sure to Quit?" first (Yes / No), on every menu. No goes back to
+  the menu, with the game still there for Continue. ONEGAME quits
+  without asking.
+- Big RTG menu: full-size close and depth gadgets in the title bars,
+  no depth gadget on its windows (alone on its screen, it did
+  nothing), and the About lines and title panel centred.
+- Insert: a file that is not a HuCard (an .lha archive, say) gives
+  "Invalid Cartridge!" instead of being run as one.
+- The menu's ROM line shows the card's real size (Soldier Blade
+  512Kb, where it said 1024Kb).
+
 ## New in 2.6
 
 - Sound, HuCards: with five or six channels playing, the quietest are

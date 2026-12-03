@@ -80,11 +80,20 @@ AgcStart:
 
 ; AgcOpen: before play, OS alive, after RtgPlayOpen. The composer's geometry is the AGA window; RtgCol gives
 ; the PCE colour itself (in both words), so RtgPal holds each VCE entry's colour.
+	IFEQ	NO_AGCCONS
+AgcConsOn	SET	AGACONS|(1-PalMenuOff)	; AGA Console colours can be on (AgcCons)
+	ELSE
+AgcConsOn	SET	0
+	ENDC
 	CNOP	0,4
 AgcOpen:
 	MOVEM.L	D0-D2/A0-A1,-(SP)
 	TST.B	RtgOn
+	IFNE	AgcConsOn
+	BNE	.x
+	ELSE
 	BNE.S	.x
+	ENDC
 	TST.B	AgcWant
 	BEQ.S	.x
 	MOVE.W	#AGCSW,RtgScrW
@@ -117,6 +126,9 @@ AgcOpen:
 	ADDQ.W	#1,D0
 	CMP.W	#512,D0
 	BNE.S	.r
+	IFNE	AgcConsOn
+	BSR	AgcCons
+	ENDC
 	BSR	AgcReset
 	JSR	RtgReset
 	ST	AgcOn
@@ -125,6 +137,66 @@ AgcOpen:
 	RTS
 
 AgcLv:	DC.B	0,2,4,6,9,11,13,15	; 3-bit level -> 4 bits, rounded
+
+	IFNE	AgcConsOn
+; AgcCons: with Console colours (AGA's own choice: prefs $10 bits 2-3 1 Console, 2 Straight RGB, 0 the build's
+; default AGACONS), AgcRGB again through RTG's colour matrix (RtgLin, RtgMat), each gun 0..255 rounded to 4 bits.
+; Built once per play open; no two colours merge.
+AgcCons:
+	IFEQ	PalMenuOff
+	MOVE.B	DirPrefs+$10,D0
+	LSR.B	#2,D0
+	AND.B	#3,D0
+	IFNE	AGACONS
+	BEQ.S	.go
+	ENDC
+	CMP.B	#1,D0
+	BNE	.x
+	ENDC
+.go:	MOVEM.L	D0-D7/A0-A3,-(SP)
+	LEA	AgcRGB,A0
+	MOVEQ	#0,D7
+.c:	LEA	RtgLin,A2
+	MOVE.W	D7,D0
+	LSR.W	#3,D0
+	AND.W	#7,D0
+	MOVEQ	#0,D1
+	MOVE.B	(A2,D0.W),D1		; R level
+	MOVE.W	D7,D0
+	LSR.W	#6,D0
+	AND.W	#7,D0
+	MOVEQ	#0,D2
+	MOVE.B	(A2,D0.W),D2		; G
+	MOVE.W	D7,D0
+	AND.W	#7,D0
+	MOVEQ	#0,D3
+	MOVE.B	(A2,D0.W),D3		; B
+	LEA	RtgMat,A3
+	MOVEQ	#0,D6
+	MOVEQ	#3-1,D5
+.row:	MOVE.W	(A3)+,D0
+	MULU.W	D1,D0
+	MOVE.W	(A3)+,D4
+	MULU.W	D2,D4
+	ADD.L	D4,D0
+	MOVE.W	(A3)+,D4
+	MULU.W	D3,D4
+	ADD.L	D4,D0
+	ADD.L	#128,D0
+	LSR.L	#8,D0			; 0..255
+	MULU.W	#15,D0
+	ADD.L	#127,D0
+	DIVU.W	#255,D0			; 0..15
+	LSL.W	#4,D6
+	OR.W	D0,D6
+	DBF	D5,.row
+	MOVE.W	D6,(A0)+
+	ADDQ.W	#1,D7
+	CMP.W	#512,D7
+	BNE.S	.c
+	MOVEM.L	(SP)+,D0-D7/A0-A3
+.x:	RTS
+	ENDC
 
 ; AgcReset: a new run. No colour known, every register free but register 0 (black, the whole chunky
 ; buffer), both plane buffers clear and every line to convert; the copper set for the 8 planes (rings, AgcPlanePtrs).

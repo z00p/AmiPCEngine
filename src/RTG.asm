@@ -72,6 +72,7 @@ P96IDA_ISP96=6
 RGBFB_CLUT=1
 
 	SECTION	RtgCode,CODE
+ProfRtgStart:				; ProfOn range (Main.asm ProfRanges)
 
 ; ---------------------------------------------------------------------------
 ; RtgStart: program start, OS alive. A0 = WBStartup message (Workbench) or 0
@@ -1550,7 +1551,8 @@ RtgMkSpread:
 	RTS
 
 ; RtgCol: VCE colour (9 bits, GGGRRRBBB) -> the screen's pixel, twice in a
-; long. 3-bit levels as n*max/7 of the format's bits.
+; long. 3-bit levels as n*max/7 of the format's bits; with RTGCONS the three
+; levels go through a colour matrix first (RtgMkCon).
 RtgMkCol:
 	MOVEM.L	D0-D7/A0-A2,-(SP)
 	LEA	RtgFmtTab(PC),A0
@@ -1561,6 +1563,21 @@ RtgMkCol:
 	BRA.S	.f
 .ff:	LEA	RtgGun,A1		; 3 x 8 words: R, G, B levels, shifted
 	ADDQ.L	#1,A0
+	IFEQ	PalMenuOff
+	MOVE.B	DirPrefs+$10,D0		; RTG colours (menu, bits 0-1): 1 Console, 2 Straight RGB, 0 the build's default
+	IFEQ	NO_AGCCONS
+	AND.B	#3,D0			; bits 2-3: AGA's
+	ENDC
+	IFNE	RTGCONS
+	BEQ	RtgMkCon
+	ENDC
+	SUBQ.B	#1,D0
+	BEQ	RtgMkCon
+	ELSE
+	IFNE	RTGCONS
+	BRA	RtgMkCon
+	ENDC
+	ENDC
 	MOVEQ	#3-1,D7
 .g:	MOVEQ	#0,D2
 	MOVE.B	(A0)+,D2		; bits
@@ -1608,6 +1625,80 @@ RtgMkCol:
 	BNE.S	.c
 	MOVEM.L	(SP)+,D0-D7/A0-A2
 	RTS
+
+	IFNE	RTGCONS|((1-NO_AGCCONS)&AGACONS)|(1-PalMenuOff)
+; RtgMkCon (RtgMkCol's tail, A0 = the format's bits/shift pairs): each VCE
+; colour's levels (n*255/7) mixed by RtgMat, rows summing to 256 so greys and
+; white stay as they are: colours come out less saturated, blue weaker, as on
+; the console's own video output (fitted to the reference palette, within 5
+; of 255 on every entry).
+RtgMkCon:
+	MOVEM.L	A3-A4,-(SP)
+	MOVE.L	A0,A4
+	LEA	RtgCol,A1
+	MOVEQ	#0,D7
+.c:	LEA	RtgLin(PC),A2
+	MOVE.W	D7,D0
+	LSR.W	#3,D0
+	AND.W	#7,D0
+	MOVEQ	#0,D1
+	MOVE.B	(A2,D0.W),D1		; R level
+	MOVE.W	D7,D0
+	LSR.W	#6,D0
+	AND.W	#7,D0
+	MOVEQ	#0,D2
+	MOVE.B	(A2,D0.W),D2		; G
+	MOVE.W	D7,D0
+	AND.W	#7,D0
+	MOVEQ	#0,D3
+	MOVE.B	(A2,D0.W),D3		; B
+	LEA	RtgMat(PC),A3
+	MOVE.L	A4,A0
+	MOVEQ	#0,D6			; the pixel
+	MOVEQ	#3-1,D5
+.row:	MOVE.W	(A3)+,D0
+	MULU.W	D1,D0
+	MOVE.W	(A3)+,D4
+	MULU.W	D2,D4
+	ADD.L	D4,D0
+	MOVE.W	(A3)+,D4
+	MULU.W	D3,D4
+	ADD.L	D4,D0
+	ADD.L	#128,D0
+	LSR.L	#8,D0			; 0..255
+	MOVEQ	#0,D4
+	MOVE.B	(A0)+,D4		; the format's bits
+	MOVE.L	D0,A2
+	LSL.L	D4,D0
+	SUB.L	A2,D0			; x max
+	ADD.L	#127,D0
+	DIVU.W	#255,D0
+	AND.L	#$FFFF,D0
+	MOVEQ	#0,D4
+	MOVE.B	(A0)+,D4		; shift
+	LSL.L	D4,D0
+	OR.W	D0,D6
+	DBF	D5,.row
+	MOVE.W	D6,D0
+	TST.B	(A0)			; 1: little-endian
+	BEQ.S	.be
+	ROL.W	#8,D0
+.be:	MOVE.W	D0,D1
+	SWAP	D1
+	MOVE.W	D0,D1
+	MOVE.L	D1,(A1)+
+	ADDQ.W	#1,D7
+	CMP.W	#512,D7
+	BNE	.c
+	MOVEM.L	(SP)+,A3-A4
+	MOVEM.L	(SP)+,D0-D7/A0-A2
+	RTS
+RtgLin:	DC.B	0,36,73,109,146,182,219,255
+RtgMat:	DC.W	204,40,12		; R out from R, G, B in (/256)
+	DC.W	20,230,6		; G
+	DC.W	37,34,185		; B
+	EVEN
+	ENDC
 
 ; ---------------------------------------------------------------------------
 ; RtgFrame: the PCE frame just ended (main loop, after PCE_Start). Composes
@@ -2656,7 +2747,72 @@ RtgSprLine:
 .m1:	CMP.W	RtgW,D1
 	BLE.S	.m2
 	MOVE.W	RtgW,D1
-.m2:	SUB.W	D0,D1
+.m2:
+	IFEQ	NO_SPRMRG
+; by pairs: D0 down and D1 up to even (RtgW is a multiple of 8, so the pairs stay on the picture; a pixel
+; added at either end is outside RtgSLo..RtgSHi, so empty). Sprite pixels outside the pairs (off the
+; picture's edges) are cleared first; inside, a pair with a sprite pixel is merged and cleared, an empty
+; pair costs one long read.
+	AND.W	#-2,D0
+	ADDQ.W	#1,D1
+	AND.W	#-2,D1
+	CMP.W	D1,D0
+	BGE	.clr			; nothing on the picture: clear D2..D3
+	LEA	RtgSprLn+64,A1		; left of the pairs: D2 .. D0
+	ADD.W	D2,A1
+	ADD.W	D2,A1
+	MOVE.W	D0,D4
+	SUB.W	D2,D4
+	SUBQ.W	#1,D4
+	BMI.S	.l2
+.l1:	CLR.W	(A1)+
+	DBF	D4,.l1
+.l2:	LEA	RtgSprLn+64,A1		; right of the pairs: D1 .. D3
+	ADD.W	D1,A1
+	ADD.W	D1,A1
+	MOVE.W	D3,D4
+	SUB.W	D1,D4
+	SUBQ.W	#1,D4
+	BMI.S	.r2
+.r1:	CLR.W	(A1)+
+	DBF	D4,.r1
+.r2:	LEA	RtgLineB+32,A0
+	LEA	RtgSprLn+64,A1
+	ADD.W	D0,A0
+	ADD.W	D0,A0
+	ADD.W	D0,A1
+	ADD.W	D0,A1
+	SUB.W	D0,D1
+	LSR.W	#1,D1
+	SUBQ.W	#1,D1			; pairs - 1
+.p:	MOVE.L	(A1)+,D4
+	BNE.S	.pp
+	ADDQ.L	#4,A0
+	DBF	D1,.p
+	RTS
+.pp:	CLR.L	-4(A1)
+	SWAP	D4			; the left pixel
+	TST.W	D4
+	BEQ.S	.p2
+	BMI.S	.s1			; over BG
+	TST.W	(A0)
+	BNE.S	.p2			; behind an opaque BG pixel
+.s1:	MOVE.W	D4,D5
+	AND.W	#$1FF,D5
+	MOVE.W	D5,(A0)
+.p2:	SWAP	D4			; the right pixel
+	TST.W	D4
+	BEQ.S	.p3
+	BMI.S	.s2
+	TST.W	2(A0)
+	BNE.S	.p3
+.s2:	AND.W	#$1FF,D4
+	MOVE.W	D4,2(A0)
+.p3:	ADDQ.L	#4,A0
+	DBF	D1,.p
+	RTS
+	ELSE
+	SUB.W	D0,D1
 	SUBQ.W	#1,D1
 	BMI.S	.clr
 	LEA	RtgLineB+32,A0
@@ -2674,6 +2830,7 @@ RtgSprLine:
 	MOVE.W	D4,(A0)
 .mn:	ADDQ.L	#2,A0
 	DBF	D1,.m
+	ENDC
 .clr:	LEA	RtgSprLn+64,A1
 	ADD.W	D2,A1
 	ADD.W	D2,A1
@@ -3643,6 +3800,7 @@ RtgShotNomL:	DC.B	"A.raw",0
 RtgSumNom:	DC.B	"PROGDIR:rtgsum.bin",0
 	ENDC
 	EVEN
+ProfRtgEnd:
 
 ; ---------------------------------------------------------------------------
 	SECTION	RtgVars,DATA
@@ -3806,6 +3964,9 @@ RtgBgMap:	DS.W	256
 RtgDirty:	DS.B	RTGLINES
 	IFNE	DbgRows
 DbgPanelR:	DS.B	DbgColsR*(DbgRowGap+8)	; debug rows, 1 bit a pixel
+	ENDC
+	IFEQ	NO_SPRMRG
+	CNOP	0,4			; the sprite merge reads pairs as longs
 	ENDC
 RtgLineB:	DS.W	16+RTGMW+16	; a line of palette indices (pixel 0 at +32)
 RtgSprLn:	DS.W	32+RTGMW+64	; a line of sprite pixels (pixel 0 at +64)

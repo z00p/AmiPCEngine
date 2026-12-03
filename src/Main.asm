@@ -18,6 +18,12 @@ ShowFps=0
 	IFND	DbgRows	; 1 = debug build: speed and section-time rows above the picture (DbgRows.asm)
 DbgRows=0
 	ENDC
+	IFND	DbgFrom		; AutoExit + DbgRows: windows ending before this PCE frame stay out of the run's sums (start-up, loading, intros)
+DbgFrom=0
+	ENDC
+	IFND	PerfLog		; AutoExit + DbgRows: 8 bytes a PCE frame -> PROGDIR:AmiPCE.perf (tools/perfparse.py)
+PerfLog=0
+	ENDC
 	IFND	DbgProbe	; 1 (with DbgRows, AGA): the top row shows why the background is redrawn
 DbgProbe=0
 	ENDC
@@ -194,7 +200,7 @@ MenuAutoIns=0
 MenuAutoMax=12
 	ENDC
 	IFND	MenuShow	; menu test builds: open one window over the main menu (after any MenuAuto trips):
-MenuShow=0		; 1 About, 2 Help Page, 3 error window, 4 Insert file requester, 5 CPU error window, 6 RTG scanlines Hard 50% + Save Prefs (then About), 7 Pick mode... (AGC, RTG)
+MenuShow=0		; 1 About, 2 Help Page, 3 error window, 4 Insert file requester, 5 CPU error window, 6 RTG scanlines Hard 50% + Save Prefs (then About), 7 Pick mode... (AGC, RTG), 8 the Quit window (NO_QUITASK=0)
 	ENDC
 	IFND	StateDump	; AutoExit test builds: at exit write IRAM, VRAM, VDC regs, palette, SAT copy to PROGDIR:pcestate.bin
 StateDump=0
@@ -261,6 +267,18 @@ NO_TALLMENU=0
 	ENDC
 	IFND	NO_BIGMENU	; 1 = no big RTG menu; 0 = the menu on RTG opens at 1920x1080 (then 1280x720) with the shared kit's Pixel font and hi-res pictures (BigMenu.asm), "Menu = Classic" in PROGDIR:AmiPCEngine.config for the menu as before
 NO_BIGMENU=0
+	ENDC
+	IFND	NO_TITLEGAD	; 1 = the big RTG menu keeps Intuition's own close / depth gadgets (thin under its tall title bars); 0 = its windows get them at the title bar's size (BigMenu.asm)
+NO_TITLEGAD=0
+	ENDC
+	IFND	NO_MAINDEPTH	; 1 = the big RTG menu's main window keeps its depth gadget; 0 = none (the main window is alone on its screen, so it did nothing; the screen bar's own one stays) (BigMenu.asm)
+NO_MAINDEPTH=0
+	ENDC
+	IFND	NO_QUITASK	; 1 = Exit, Project > Quit and the main window's close gadget quit at once; 0 = an "Are you sure to Quit?" Yes / No window first (the Quit window in GadToolsBox.asm; Menu.asm)
+NO_QUITASK=0
+	ENDC
+	IFND	NO_TXTCENTRE	; 1 = the big RTG menu's centred texts keep their scaled positions (the About lines off centre); 0 = each centred across its box from its real width in the menu's font when its window opens (BigMenu.asm)
+NO_TXTCENTRE=0
 	ENDC
 	IFND	NO_SCRLO	; 1 = R7/R8 logged only on the high byte, and a BXR change reloads the BG row (HuZERO's per-line BXR lost)
 NO_SCRLO=0
@@ -572,7 +590,28 @@ NO_REL251=0
 	IFND	NO_REL26	; 1 = 2.5.1 version texts
 NO_REL26=0
 	ENDC
-	IFND	NO_CARTCHK	; 1 = any file loads as a HuCard (2.5: one under 8 KB got a 128-byte buffer and the read ran past it)
+	IFND	NO_REL27	; 1 = 2.6 version texts
+NO_REL27=0
+	ENDC
+	IFND	RTGCONS		; the default RTG colours, 1 = Console: through a colour matrix (less saturated, blue weaker, 2.7); 0 = straight RGB levels (2.6)
+RTGCONS=1
+	ENDC
+	IFND	AGACONS		; the default AGA colours, 1 = Console (RTG's matrix, 12-bit); 0 = straight RGB levels (2.6, 2.7)
+AGACONS=0
+	ENDC
+	IFND	NO_AGCCONS	; 1 = AGA always straight RGB (2.6), the colours menu RTG only; 0 = AGA Console / Straight RGB in the menu too (default AGACONS)
+NO_AGCCONS=1-AGC		; the plain AGA program (AGC=0) has no AGA colour table: the menu RTG only
+	ENDC
+	IFND	NO_PALRUN	; 1 = the Colours menu lists both pairs, RTG Console / Straight RGB and AGA Console / Straight RGB (2.7 RC1); 0 = only this run's pair (RtgWant when the menu is built), Console / Straight RGB, each display's choice kept in its own prefs bits
+NO_PALRUN=0
+	ENDC
+	IFND	NO_SPRMRG	; 1 = RTG sprite merge a pixel at a time, then a second pass clearing the span (2.6); 0 = by pairs, empty pairs skipped, only pairs with sprite pixels cleared
+NO_SPRMRG=0
+	ENDC
+	IFND	NO_ROMKB	; 1 = the ROM: line from Juan's table by the lowest set bit of the bank count (2.6: 512 KB showed 1024Kb)
+NO_ROMKB=0
+	ENDC
+	IFND	NO_CARTCHK	; 1 = any file loads as a HuCard (2.5: one under 8 KB got a 128-byte buffer and the read ran past it; 2.7: 1 KB or more over whole 8 KB banks, as an .lha, is no HuCard either)
 NO_CARTCHK=0
 	ENDC
 	IFND	NO_FLIPSTAGE	; 1 = AGA chunky mode's flip as in 2.5: AgcPlanePtrs in the vblank interrupt after the sound, pads and keyboard (a slow CD32 pad read on an NTSC screen: the copper took half-new plane pointers and ring jumps, Soldier Blade garbled)
@@ -652,6 +691,12 @@ TwinTickOff=NO_TWINTICK|NO_PSGTWIN|NO_PSG6|NO_MENU2|MixOff
 NO_TONE=0		; prefs $1D: Soft (0, a 4.5 kHz low-pass on the PSG mix), Bright (1, none), Warm (2, the Amiga's own audio filter on)
 	ENDC
 ToneOff=MixOff|NO_TONE|NO_MENU2
+	IFND	NO_PALMENU	; 1 = no RTG colours menu (RTGCONS alone, at build time); 0 = the menu: Console / Straight RGB,
+NO_PALMENU=0		; prefs $10 bits 0-1 RTG, 2-3 AGA: 0 the build's default (RTGCONS, AGACONS), 1 Console, 2 Straight RGB, from the next Power ON / Continue
+	ENDC
+PalMenuOff=NO_PALMENU|NO_MENU2
+PalBoth=(1-NO_AGCCONS)&(NO_PALRUN|NO_RTG)	; the Colours menu: both pairs (RTG and AGA)
+PalRun=(1-NO_AGCCONS)&(1-PalBoth)	; the Colours menu: this run's pair only
 	IFND	NO_CDSND	; 1 = CD audio and ADPCM silent (stage a); 0 = a CD game plays the PSG, CD audio and ADPCM through the mix (SndOut, AGA and RTG), its audio tracks read into RAM with the disc
 NO_CDSND=0
 	ENDC
@@ -671,6 +716,8 @@ SCANDEF=0
 	ENDC
 TallOff=NO_TALLMENU|NO_RTG|NO_RTGFIX	; the tall menu code is in RTG.asm
 BigOff=NO_BIGMENU|TallOff	; the big RTG menu (BigMenu.asm) draws through the tall menu's Tall* helpers
+TgOff=NO_TITLEGAD|BigOff	; the big menu's own title bar close / depth gadgets (BigMenu.asm)
+CtrOff=NO_TXTCENTRE|TgOff	; the big menu's centred texts (bm_ctr, from bm_tgadd's hooks)
 DispOff=NO_MENU2|NO_RTG|NO_RTGFIX	; the menu's Display gadget (AGA / RTG for each Power ON): code in RTG.asm
 OcsRtgOff=NO_OCSRTG|DispOff	; an Amiga without AGA runs on RTG (Menu.asm ChipAga, RTG.asm RtgStart)
 ChoosOff=NO_CHOOSER|NO_MENU2	; the menu's settings as chooser.gadget pop-ups (Menu.asm, GadToolsBox.asm)
@@ -794,7 +841,11 @@ NF_Menu:
 	IFEQ	NO_REL25
 	IFEQ	NO_REL251
 	IFEQ	NO_REL26
+	IFEQ	NO_REL27
+	DC.B	"$VER:AmiPC-Engine Emulator v2.7 (3.12.26)",0,0
+	ELSE
 	DC.B	"$VER:AmiPC-Engine Emulator v2.6 (28.11.26)",0,0
+	ENDC
 	ELSE
 	DC.B	"$VER:AmiPC-Engine Emulator v2.5.1 (26.11.26)",0,0
 	ENDC
@@ -1703,6 +1754,9 @@ AutoWriteResult:
 	IFNE	AdDump
 	JSR	AdDumpWrite
 	ENDC
+	IFNE	PerfLog
+	JSR	PerfLogWrite
+	ENDC
 	IFNE	ProfOn
 	BSR	ProfWrite		; before the result: the rig stops once that file is there
 	ENDC
@@ -2060,11 +2114,22 @@ CodeDiffEnd:
 	IFNE	ProfOn
 ; Sampling profiler: CIA-B timer A (or B if A is taken) interrupts at level 6
 ; every ProfLatch E-clock ticks; the handler adds the interrupted PC to a
-; histogram of the code hunk (one long per 2 bytes). ProfWrite saves
-; "PROF", CodeHunkStart, hunk bytes, samples outside the hunk, then the
-; histogram to PROGDIR:AmiPCE.prof (tools/profmap.py maps it to the source).
+; histogram of each play code hunk (one long per 2 bytes): the main hunk, and
+; RTG, mix and sound out when built in (ProfRanges). ProfWrite saves "PRF3",
+; range count, samples in the ROM ($F80000-$FFFFFF), samples elsewhere, level 6
+; interrupts that were not our timer, the frame the profile stopped at (0 = it
+; ran to the end), two spare longs, the ranges (tag, start, bytes, first
+; histogram long), then the histograms, to PROGDIR:AmiPCE.prof (profmap.py).
+; Level 6 is off in play (INTENA $C020); the profiler turns EXTER on, so any
+; other level 6 source (CIA-B flags, expansion hardware) reaches ProfInt too:
+; those go on to the vector we replaced, and if more than ProfForeignMax come,
+; EXTER goes off again and the profile stops there.
 ProfLatch=355			; 709379 Hz / 355 = ~2 kHz
+ProfForeignMax=20000
+ProfRom=ProfHead+8
 ProfOut=ProfHead+12
+ProfForeign=ProfHead+16
+ProfStopF=ProfHead+20
 ProfInit:
 	MOVEM.L	D0-D7/A0-A6,-(SP)
 	TST.L	ProfRes
@@ -2123,23 +2188,52 @@ ProfStart:				; OS frozen: our level 6 vector, timer running
 
 	CNOP	0,4
 ProfInt:
-	MOVEM.L	D0/A0,-(SP)
+	MOVEM.L	D0-D2/A0,-(SP)
 	MOVE.B	$BFDD00,D0		; CIA-B ICR: read = acknowledge
 	MOVE.W	#$2000,$DFF09C
 	AND.B	#$03,D0			; one of our timers
-	BEQ.S	.x
-	MOVE.L	8+2(SP),D0		; interrupted PC
-	SUB.L	#CodeHunkStart,D0
-	CMP.L	#ProfCodeEnd-CodeHunkStart,D0
-	BCC.S	.out
-	LSR.L	#1,D0
+	BEQ	.fgn
+	IFNE	DbgFrom
+	CMP.L	#DbgFrom,AutoFrames	; the scene's play only, as the debug-row sums
+	BCS.S	.x
+	ENDC
+	MOVE.L	16+2(SP),D1		; interrupted PC
+	LEA	ProfRanges+4,A0
+.r:	MOVE.L	(A0)+,D2		; range start (0: end of the table)
+	BEQ.S	.o
+	MOVE.L	D1,D0
+	SUB.L	D2,D0
+	CMP.L	(A0)+,D0		; unsigned: a PC below the start wraps high
+	BCS.S	.in
+	LEA	8(A0),A0		; next range's start
+	BRA.S	.r
+.in:	LSR.L	#1,D0
+	ADD.L	(A0),D0			; the range's first histogram long
 	LEA	ProfHist,A0
 	ADDQ.L	#1,(A0,D0.L*4)
 	BRA.S	.x
-.out:	ADDQ.L	#1,ProfOut
+.o:	CMP.L	#$F80000,D1
+	BCS.S	.ot
+	CMP.L	#$1000000,D1
+	BCC.S	.ot
+	ADDQ.L	#1,ProfRom
+	BRA.S	.x
+.ot:	ADDQ.L	#1,ProfOut
 .x:	MOVE.W	#$2000,$DFF09C
-	MOVEM.L	(SP)+,D0/A0
+	MOVEM.L	(SP)+,D0-D2/A0
 	RTE
+.fgn:	ADDQ.L	#1,ProfForeign		; not our timer: the vector we replaced deals with it
+	CMP.L	#ProfForeignMax,ProfForeign
+	BCS.S	.ch
+	MOVE.W	#$2000,$DFF09A		; a flood: EXTER off, the profile stops here
+	TST.L	ProfStopF
+	BNE.S	.ch
+	MOVE.L	AutoFrames,ProfStopF
+	BNE.S	.ch
+	ADDQ.L	#1,ProfStopF		; (frame 0 still reads as stopped)
+.ch:	MOVEM.L	(SP)+,D0-D2/A0
+	MOVE.L	ProfOldL6,-(SP)
+	RTS				; on to the old vector, the exception frame untouched
 
 ProfStop:				; OS still frozen
 	MOVEM.L	D0/A0,-(SP)
@@ -2156,7 +2250,7 @@ ProfStop:				; OS still frozen
 ProfWrite:				; OS alive again
 	MOVEM.L	D0-D7/A0-A6,-(SP)
 	MOVE.L	ProfRes,D0
-	BEQ.S	.x
+	BEQ	.x
 	MOVE.L	D0,A6
 	LEA	ProfIntNode,A1
 	MOVEQ	#0,D0
@@ -2167,20 +2261,27 @@ ProfWrite:				; OS alive again
 	MOVEQ	#0,D0
 	JSR	-$228(A6)		; OpenLibrary
 	TST.L	D0
-	BEQ.S	.x
+	BEQ	.x
 	MOVE.L	D0,A6
 	MOVE.L	#ProfFileName,D1
 	MOVE.L	#1006,D2		; MODE_NEWFILE
 	JSR	-30(A6)			; Open
 	MOVE.L	D0,D4
 	BEQ.S	.close
-	MOVE.L	#'PROF',ProfHead
-	MOVE.L	#CodeHunkStart,ProfHead+4
-	MOVE.L	#ProfCodeEnd-CodeHunkStart,ProfHead+8
+	MOVE.L	#'PRF3',ProfHead
+	MOVE.L	#ProfNR,ProfHead+4
 	MOVE.L	D4,D1
 	MOVE.L	#ProfHead,D2
-	MOVE.L	#ProfHist+((ProfCodeEnd-CodeHunkStart+2)/2)*4-ProfHead,D3
-	JSR	-48(A6)			; Write
+	MOVEQ	#32,D3
+	JSR	-48(A6)			; Write: header
+	MOVE.L	D4,D1
+	MOVE.L	#ProfRanges,D2
+	MOVE.L	#ProfNR*16,D3
+	JSR	-48(A6)			; the ranges
+	MOVE.L	D4,D1
+	MOVE.L	#ProfHist,D2
+	MOVE.L	#ProfHistN*4,D3
+	JSR	-48(A6)			; the histograms
 	MOVE.L	D4,D1
 	JSR	-36(A6)			; Close
 .close:	MOVE.L	A6,A1
@@ -5335,6 +5436,10 @@ PopRAM:	DS.B	32*1024
 	IFNE	VdcLog
 VdcLogBuf:	DS.B	VDCLOGMAX*16
 	ENDC
+	IFNE	PerfLog
+PerfLogBuf:	DS.B	AutoExit*8+16	; DbgPerfRec's records (DbgRows.asm)
+PerfLogEnd:
+	ENDC
 	IFNE	DbgProbe
 PrbSnapA:	DS.B	PrbSnapLen	; DbgProbeScan's snapshots (DbgRows.asm)
 PrbSnapB:	DS.B	PrbSnapLen
@@ -5354,13 +5459,6 @@ ScrRingBuf:	DS.B	1000*192
 	CNOP	0,4
 DdaDumpBuf:	DS.B	DdaDumpSize
 DdaDumpEnd:
-	ENDC
-	IFNE	ProfOn
-	IFNE	AutoExit
-	CNOP	0,4
-ProfHead:	DS.L	4		; "PROF", CodeHunkStart, hunk bytes, samples outside
-ProfHist:	DS.L	(ProfCodeEnd-CodeHunkStart+2)/2
-	ENDC
 	ENDC
 	MemGuard TablA
 
@@ -5462,4 +5560,51 @@ GameCart2End:
 	ENDC
 	IFEQ	MixOff
 	INCLUDE	"PSGMix.asm"	; own sections
+	ENDC
+
+	IFNE	ProfOn
+	IFNE	AutoExit
+; ProfOn ranges (after the last code hunk, so every size is known): tag, start, bytes, first
+; histogram long; a 0 start ends the table. A range per play code hunk built in.
+ProfB0=0
+ProfB1=ProfB0+(ProfCodeEnd-CodeHunkStart+2)/2
+	IFEQ	NO_RTG
+ProfB2=ProfB1+(ProfRtgEnd-ProfRtgStart+2)/2
+ProfN2=2
+	ELSE
+ProfN2=1
+ProfB2=ProfB1
+	ENDC
+	IFEQ	MixOff
+ProfB3=ProfB2+(ProfMixEnd-ProfMixStart+2)/2
+ProfN3=ProfN2+1
+	ELSE
+ProfN3=ProfN2
+ProfB3=ProfB2
+	ENDC
+	IFEQ	NO_SNDOUT
+ProfHistN=ProfB3+(ProfSndEnd-ProfSndStart+2)/2
+ProfNR=ProfN3+1
+	ELSE
+ProfHistN=ProfB3
+ProfNR=ProfN3
+	ENDC
+	SECTION	ProfVars,DATA
+	CNOP	0,4
+ProfHead:	DS.L	8		; "PRF3", ranges, ROM, elsewhere, foreign, stop frame, 2 spare
+ProfRanges:	DC.L	'CODE',CodeHunkStart,ProfCodeEnd-CodeHunkStart,ProfB0
+	IFEQ	NO_RTG
+	DC.L	'RTG ',ProfRtgStart,ProfRtgEnd-ProfRtgStart,ProfB1
+	ENDC
+	IFEQ	MixOff
+	DC.L	'MIX ',ProfMixStart,ProfMixEnd-ProfMixStart,ProfB2
+	ENDC
+	IFEQ	NO_SNDOUT
+	DC.L	'SND ',ProfSndStart,ProfSndEnd-ProfSndStart,ProfB3
+	ENDC
+	DC.L	0,0
+	SECTION	ProfBss,BSS
+	CNOP	0,4
+ProfHist:	DS.L	ProfHistN
+	ENDC
 	ENDC

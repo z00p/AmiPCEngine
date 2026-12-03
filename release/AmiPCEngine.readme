@@ -11,7 +11,7 @@ Kurz:         PC-Engine/TurboGrafx-16-Emulator
 
 AmiPCEngine is a PC Engine / TurboGrafx-16 emulator for AGA Amigas, by
 Juan Antonio Gomez Galvez and z00p, in 68020+ assembly. It plays HuCard
-games (.pce files) and, in beta, CD-ROM games (.cue with BIN or ISO).
+games (.pce files) and CD-ROM games (.cue with BIN or ISO).
 It takes over the machine while a game runs and drives the Amiga's
 custom chips directly, or a Picasso96 (RTG) screen.
 
@@ -26,6 +26,17 @@ update, released with his permission, is built from them and finishes
 what he started: all 6 sound channels with DDA samples, every sprite palette
 on an RTG screen, and full speed on an A1200 with a PiStorm. His
 v0.3 stays on Aminet as it is.
+
+New in 2.7
+----------
+A Colours menu, kept separately for RTG and AGA: Console (mixed the
+way the console's video output does it, a little less saturated, blue
+a little weaker) or Straight RGB (as 2.6). Defaults: RTG Console, AGA
+Straight RGB. RTG sprites are drawn faster (about a fifth less time in
+the busiest games). Exit and Quit ask "Are you sure to Quit?" first.
+The big RTG menu has full-size title bar gadgets. A file that is not
+a HuCard gives "Invalid Cartridge!", and the ROM line shows the
+card's real size. See CHANGES.txt.
 
 New in 2.6
 ----------
@@ -163,9 +174,8 @@ may legally have.
 
 Limits
 ------
-Not all games work. CD-ROM games are in beta: the disc goes into RAM,
-so plenty of Fast RAM is needed. Not supported: Arcade Card games,
-SuperGrafx.
+Not all games work. A CD game's disc goes into RAM, so plenty of Fast
+RAM is needed. The Arcade Card is in beta. Not supported: SuperGrafx.
 Sound: 6 PSG channels on the Amiga's 4, the
 loudest four at each frame. Tested by us on an A1200 with a PiStorm
 (RTG and AGA) and in WinUAE. Not tested on a real 68060 card or ECS.
@@ -174,7 +184,7 @@ The full list is in ReadMe.txt.
 Credits
 -------
 AmiPC-Engine by Juan Antonio Gomez Galvez (GUS Entertainment). Versions
-1.0 to 2.6 by z00p. Web and menu graphics: Multivac. CD32 pad reading:
+1.0 to 2.7 by z00p. Web and menu graphics: Multivac. CD32 pad reading:
 Afrotechmods / FAmiga. Thanks to Zener
 and Sandman, and to reassembler for his guidance and direction.
 
