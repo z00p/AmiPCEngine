@@ -5,6 +5,7 @@
 #   sh build.sh debug     release build with the debug rows (-DDbgRows=1), to build/AmiPCEngine_Debug
 #   sh build.sh colour    the program that ships since 2.0 (-DAGC=1: AGA in the PC Engine's colours, RTG with the word RTG), to build/AmiPCEngine_Colour
 #   sh build.sh colourdebug  the same with the debug rows, to build/AmiPCEngine_ColourDebug
+#   sh build.sh rtgahi    the colour program with AHI for every game on RTG (-DAHI=1, src/AHI.asm), to build/AmiPCEngine_RTGAHI
 # OUT=path overrides the output file. DEFS="-DNO_PSGTWIN=0 ..." adds assembler switches (A/B test builds).
 # Every build gets a build number, the commit count, in the window title ("v2.3 build 455").
 # NAME="Keep Sides" names a test build: the window title gets the name, "test build", the
@@ -19,8 +20,9 @@ case "$1" in
   debug)   defs="-DNO_BUILDINFO=1 -DDbgRows=1"; out=${OUT:-build/AmiPCEngine_Debug} ;;
   colour)  defs="-DNO_BUILDINFO=1 -DAGC=1"; out=${OUT:-build/AmiPCEngine_Colour} ;;
   colourdebug) defs="-DNO_BUILDINFO=1 -DAGC=1 -DDbgRows=1"; out=${OUT:-build/AmiPCEngine_ColourDebug} ;;
+  rtgahi)  defs="-DNO_BUILDINFO=1 -DAGC=1 -DAHI=1"; out=${OUT:-build/AmiPCEngine_RTGAHI} ;;
   "")      defs=""; out=${OUT:-build/AmiPCEngine} ;;
-  *)       echo "usage: sh build.sh [release|debug|colour|colourdebug]"; exit 1 ;;
+  *)       echo "usage: sh build.sh [release|debug|colour|colourdebug|rtgahi]"; exit 1 ;;
 esac
 if [ -n "$NAME" ]; then
   [ "$1" = release ] && { echo "NAME is for test builds, not release"; exit 1; }

@@ -904,7 +904,14 @@ MainMenuWTitle:
 	IFEQ	NO_REL251
 	IFEQ	NO_REL26
 	IFEQ	NO_REL27
+	IFEQ	NO_REL30
+    DC.B    'AmiPC-Engine Emulator v3.0'
+	ELSE
     DC.B    'AmiPC-Engine Emulator v2.7'
+	ENDC
+	IFNE	AHI
+    DC.B    '  RTG AHI'
+	ENDC
 	ELSE
     DC.B    'AmiPC-Engine Emulator v2.6'
 	ENDC
@@ -956,7 +963,14 @@ MainMenuWTitle:
 	IFEQ	NO_REL251
 	IFEQ	NO_REL26
 	IFEQ	NO_REL27
+	IFEQ	NO_REL30
+    DC.B    'AmiPC-Engine Emulator v3.0'
+	ELSE
     DC.B    'AmiPC-Engine Emulator v2.7'
+	ENDC
+	IFNE	AHI
+    DC.B    '  RTG AHI'
+	ENDC
 	ELSE
     DC.B    'AmiPC-Engine Emulator v2.6'
 	ENDC
@@ -2063,7 +2077,11 @@ AboutIText0:
 	IFEQ	NO_REL251
 	IFEQ	NO_REL26
 	IFEQ	NO_REL27
+	IFEQ	NO_REL30
+    DC.B    'AmiPC-Engine Emulator v3.0',0
+	ELSE
     DC.B    'AmiPC-Engine Emulator v2.7',0
+	ENDC
 	ELSE
     DC.B    'AmiPC-Engine Emulator v2.6',0
 	ENDC
@@ -2114,7 +2132,11 @@ AboutIText1:
 	IFEQ	NO_REL251
 	IFEQ	NO_REL26
 	IFEQ	NO_REL27
+	IFEQ	NO_REL30
+    DC.B    '(10 December 2026)',0
+	ELSE
     DC.B    '(3 December 2026)',0
+	ENDC
 	ELSE
     DC.B    '(28 November 2026)',0
 	ENDC
@@ -2165,7 +2187,11 @@ AboutITextZ:
 	IFEQ	NO_REL251
 	IFEQ	NO_REL26
 	IFEQ	NO_REL27
+	IFEQ	NO_REL30
+    DC.B    'Version 3.0: z00p',0
+	ELSE
     DC.B    'Version 2.7: z00p',0
+	ENDC
 	ELSE
     DC.B    'Version 2.6: z00p',0
 	ENDC
@@ -2698,6 +2724,61 @@ MainMenuNewMenu0:
     DC.L    MainMenuMComm18
     DC.W    $0000
     DC.L    0,0
+	IFEQ	StOff
+    DC.B    1,0			; States (States.asm): Save state 1-4, Load state 1-4
+    DC.L    StMName
+    DC.L    0
+    DC.W    $0000
+    DC.L    0,0
+StNmS1:				; the four Save items: "(used)" labels when the slot has a file (StMenuMake)
+    DC.B    2,0
+    DC.L    StMNameS1
+    DC.L    0
+    DC.W    $0000
+    DC.L    0,0
+    DC.B    2,0
+    DC.L    StMNameS2
+    DC.L    0
+    DC.W    $0000
+    DC.L    0,0
+    DC.B    2,0
+    DC.L    StMNameS3
+    DC.L    0
+    DC.W    $0000
+    DC.L    0,0
+    DC.B    2,0
+    DC.L    StMNameS4
+    DC.L    0
+    DC.W    $0000
+    DC.L    0,0
+StNmBar:			; the bar and the four Load items: NM_IGNORE when not shown (StMenuMake)
+    DC.B    2,0
+    DC.L    $FFFFFFFF
+    DC.L    0
+    DC.W    $0000
+    DC.L    0,0
+StNmL1:
+    DC.B    2,0
+    DC.L    StMNameL1
+    DC.L    0
+    DC.W    $0000
+    DC.L    0,0
+    DC.B    2,0
+    DC.L    StMNameL2
+    DC.L    0
+    DC.W    $0000
+    DC.L    0,0
+    DC.B    2,0
+    DC.L    StMNameL3
+    DC.L    0
+    DC.W    $0000
+    DC.L    0,0
+    DC.B    2,0
+    DC.L    StMNameL4
+    DC.L    0
+    DC.W    $0000
+    DC.L    0,0
+	ENDC
 	IFEQ	MixOff
     DC.B    1,0			; Sound (PonPrefs; SndPick0/1: one of two ticked)
     DC.L    MainMenuMNameSnd

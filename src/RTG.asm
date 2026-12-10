@@ -368,6 +368,18 @@ RtgToolType:
 	JSR	CdMusVal
 .fc:
 	ENDC
+	IFNE	AHI
+	MOVE.L	D4,A0			; AHIMODE=OFF|AUTO|$ID
+	MOVE.L	$36(A0),A0
+	LEA	AhiModeTTNom,A1
+	MOVE.L	D5,A6
+	JSR	-96(A6)			; FindToolType
+	TST.L	D0
+	BEQ.S	.fa
+	MOVE.L	D0,A0
+	JSR	AhiModeVal
+.fa:
+	ENDC
 	MOVE.L	D4,A0
 	MOVE.L	D5,A6
 	JSR	-90(A6)			; FreeDiskObject
@@ -381,7 +393,11 @@ RtgCliArg:
 	MOVE.L	RtgDos,A6
 	JSR	-534(A6)		; GetArgStr
 	TST.L	D0
+	IFNE	AHI
+	BEQ	.x			; (AHI: AHIMODE= read too)
+	ELSE
 	BEQ.S	.x
+	ENDC
 	MOVE.L	D0,A0
 	IFEQ	ScanOff
 	BSR	RtgScanCli		; SCANLINES=... (A0 kept)
@@ -392,6 +408,9 @@ RtgCliArg:
 	BSR	RtgWordsCli		; SOUNDMIX, PLAINNTSC (A0 kept)
 	IFEQ	CdSndOff
 	JSR	CdMusCli		; CDMUSIC=... (A0 kept)
+	ENDC
+	IFNE	AHI
+	JSR	AhiModeCli		; AHIMODE=... (A0 kept)
 	ENDC
 	IFEQ	NO_LUPA
 	TST.B	LupaParsed		; the menu program: the RTG word is Lupa.asm's (not inside a file name)

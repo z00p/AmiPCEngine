@@ -365,6 +365,9 @@ Programa:
 ; ------------------------------------------
 	MOVEM.L	MCeros,D0-D7/A0-A6
 	BSR	OpenMainMenuWindow
+	IFNE	AHI
+	JSR	AhiTitle		; the screen title: what the RTG AHI program's sound does
+	ENDC
 ; ------------------------------------------
 	MOVEQ	#0,D0
 	MOVEQ	#0,D1
@@ -588,10 +591,20 @@ ImpError:
 
 	CNOP	0,8
 Continue:
+	IFEQ	StOff
+	TST.L	StPend			; a loaded state waits: Power ON + the state (StResume)
+	BEQ.S	.go
+	JMP	StResume
+.go:
+	ENDC
 	MOVEQ	#-1,D7
 	BRA.S	ContinueCon
 	CNOP	0,8
 PowerON:
+	IFEQ	StOff
+	JSR	StDrop			; Power ON starts afresh: a loaded state not played goes
+	ENDC
+PowerONGo:
 	MOVEQ	#1,D7
 	IFEQ	NO_BRAMSAVE
 	BSR	BramLoad
@@ -696,6 +709,9 @@ DesborPILA:	DC.B	0			; *\*\*  POR QUITAR  */*/*
 
 	CNOP	0,8
 Eject:
+	IFEQ	StOff
+	JSR	StForget
+	ENDC
 	IFEQ	NO_CD
 	JSR	CdFree
 	SF	CdOn
@@ -761,6 +777,9 @@ Insert:
 	MOVE.L	InsReqBase,A2
 	BSR	ArreglaNom
 InsertLoad:			; FileNom set: load it (MenuAuto test builds come in here)
+	IFEQ	StOff
+	JSR	StForget		; no paused game to save, a new identity
+	ENDC
 	IFEQ	NO_CD
 	JSR	CdInsert		; a .cue: the disc into RAM, FileNom = the System Card
 	TST.L	D0
@@ -1914,7 +1933,12 @@ DispSel:
 	LEA	MainMenuGadgets+(GD_Continue*4),A0	; a game started on the other display: Power ON again
 	MOVE.L	MainMenuWnd,A1
 	MOVEQ	#1,D0
+	IFEQ	StOff
+	BSR	GadsOnOff
+	JMP	StContOn		; (a loaded state still starts with Continue: it powers on)
+	ELSE
 	BRA	GadsOnOff
+	ENDC
 	IFEQ	ChoosOff
 .same:	RTS
 	ENDC
@@ -2373,7 +2397,11 @@ BramSave:
 	SF	BramWrote
 	ENDC
 	TST.B	BramName
+	IFEQ	StOff
+	BEQ	.ret			; (StBupKeep's call below: out of a short branch's reach)
+	ELSE
 	BEQ.S	.ret
+	ENDC
 	IFNE	BramPoke
 	ADDQ.B	#1,SRAM+$1F08		; (test builds) a byte past the CD's 2 KB changed: always a write
 	ENDC
@@ -2389,7 +2417,12 @@ BramSave:
 	MOVE.L	D0,D1
 	BEQ.S	.noDir
 	JSR	-$5A(A6)		; UnLock
-.noDir:	MOVE.L	#BramName,D1
+.noDir:
+	IFEQ	StOff
+	JSR	StBupKeep		; after a state load: the .bup as it was -> .bup.old first
+	BNE.S	.err
+	ENDC
+	MOVE.L	#BramName,D1
 	MOVE.L	#1006,D2
 	BSR	OpenFile
 	BEQ.S	.err
@@ -3283,6 +3316,16 @@ Control:
 	BNE	ControlRET		; ONEGAME: the menu closes, the program quits
 .noLupa:
 	ENDC
+	IFEQ	StOff
+	IFNE	StMenu
+	CMP.L	#MainMenuPunts,A1
+	BNE.S	.noStMenu
+	MOVEM.L	D0-D7/A0-A6,-(SP)
+	JSR	StMenuRun		; test builds: the States items in turn
+	MOVEM.L	(SP)+,D0-D7/A0-A6
+.noStMenu:
+	ENDC
+	ENDC
 	IFNE	MenuAuto
 	CMP.L	#MainMenuPunts,A1
 	BNE.S	.noAuto
@@ -3342,6 +3385,9 @@ Control:
 	MOVE.L	-12(A1),A0
 	MOVE.L	(A0),-(SP)
 ControlLoop:
+	IFEQ	StOff
+	JSR	StMenuSync		; the main window: the Load items are the slots with a state
+	ENDC
 	MOVE.L	(SP),A0
 	MOVE.L	$56(A0),A0
 	MOVE.L	$4,A6
@@ -3590,6 +3636,9 @@ GetGadgetValue:
 PunterosMenu:
 	DC.L	MenuProject
 	DC.L	MenuCartridges
+	IFEQ	StOff
+	DC.L	StMenuTab		; States: Save state 1-4, Load state 1-4 (States.asm)
+	ENDC
 	IFEQ	MixOff
 	DC.L	MenuSound
 	ENDC

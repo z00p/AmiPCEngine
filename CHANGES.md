@@ -4,6 +4,41 @@ AmiPCEngine is built from the sources of AmiPC-Engine v0.5 (June 1st,
 2021) by Juan Antonio Gomez Galvez. This file lists what changed for the
 user, grouped. His v0.3 preview (Aminet, 2020) had fewer features still.
 
+## New in 3.0
+
+- A new program, RTG AHI, plays the sound through AHI instead of
+  Paula while a game runs on the RTG display: HuCards, CD and Arcade
+  Card games. On a PiStorm A1200 that means the sound comes out of
+  the HDMI with the picture (Emu68's HDMI audio driver). The AHI mode
+  is AHI Prefs' default, or the ToolType AHIMODE=<mode ID>;
+  AHIMODE=OFF, the AGA display, or a mode that won't open give
+  Paula, as in the other programs. The menu's screen title says
+  which one this run uses. The RTG and AGA programs are unchanged.
+- RTG AHI, HuCards: all six channels in stereo, each with its own
+  balance, at 48 kHz, instead of Paula's four hard-left/right
+  voices. Measured against the Mesen emulator on an A1200: every
+  sound-test step within 1 dB, the games within half a dB in
+  loudness and a fraction of a cent in pitch. The LFO's vibrato
+  covers its full range (it bottomed out at 232 Hz on Paula, the
+  chip goes down to 32 Hz), and channel 1 stays audible while it
+  drives it, as on the chip. Noise is band-limited, so fast noise
+  no longer sounds harsh.
+- RTG AHI, CD games: the CD music plays at the disc's own 44.1 kHz,
+  not halved to 22 kHz (twice the RAM for the music), and stays in
+  tune with the picture.
+- RTG AHI: Tone > Warm works over HDMI too. On Paula, Warm is the
+  A1200's own audio filter, which HDMI never passes through; the AHI
+  program makes the same kind of filter in the mix.
+- Save states, for HuCards: a new States menu with Save state 1-4
+  and Load state 1-4. A state is the whole machine at the moment
+  you pressed Esc, backup RAM too, in a States drawer next to the
+  program (<game>.st1 to .st4). Load state waits in the menu;
+  Continue starts it. Only the slots that hold a file are offered
+  for loading, and a state from another game, a damaged file or one
+  from a newer version is refused with a message, changing nothing.
+  Before backup RAM is first written after a load, the old save file
+  is kept as <game>.bup.old. CD games: not yet.
+
 ## New in 2.7
 
 - Colours menu: Console or Straight RGB, for the display in use (the

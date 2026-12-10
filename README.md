@@ -36,8 +36,10 @@ full speed on an A1200 with a PiStorm. What changed is in
 
 The release archive holds the AmiPCEngine drawer: AGA (the AGA video
 output, with the PC Engine's own colours), RTG (the same program on a
-Picasso96 screen, ToolType `RTG`), `ReadMe.txt` and an empty `Homebrew`
-drawer for your `.pce` files. It needs a fast machine: an A1200 with a
+Picasso96 screen, ToolType `RTG`), RTG AHI (the RTG program with the
+sound through AHI, for example over a PiStorm's HDMI), `ReadMe.txt`, an
+empty `Homebrew` drawer for your `.pce` files, and the `Saves` and
+`States` drawers for backup RAM and save states. It needs a fast machine: an A1200 with a
 PiStorm, a fast 68060 or similar. The
 manual is [docs/package/ReadMe.txt](docs/package/ReadMe.txt): requirements,
 the menu, keys and pads, and the limits.
@@ -59,7 +61,9 @@ supported: SuperGrafx.
   source, `-DNO_BUILDINFO=1`); `sh build.sh debug` the same with the debug
   rows, as `build/AmiPCEngine_Debug`. `sh build.sh colour` makes
   the program that ships (`-DAGC=1`: the AGA picture in the PC Engine's own
-  colours; RTG with the word `RTG`).
+  colours; RTG with the word `RTG`). `sh build.sh rtgahi` makes the RTG AHI
+  program (`-DAGC=1 -DAHI=1`, `build/AmiPCEngine_RTGAHI`), with the AHI
+  module in `src/ahi`.
 - The vasm line, for reference:
   `vasmm68k_mot -devpac -nocase -m68020 -Fhunkexe -nosym -maxerrors=0 -o AmiPCEngine Build.asm`
   run inside `src/`.
@@ -67,15 +71,15 @@ supported: SuperGrafx.
   default. The switch block is at the top of `src/Main.asm`. `-DDbgRows=1`
   draws timing rows at the top of the screen
   (see `docs/package/Debug rows.txt`).
-- Release package: `python tools/make_release.py --build --version 2.7`
-  builds the release binary and stages the drawer; the archive is made with
+- Release package: `python tools/make_release.py --build --build-ahi --version 3.0`
+  builds the release binaries and stages the drawer; the archive is made with
   the Amiga's own `lha`.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `src/` | the source: `Main.asm` (start-up, screen, input), `AGC.asm` (the AGA picture in the PC Engine's colours), `CPU.asm` (HuC6280), `PCE.asm` (frame and line loop, VDC interrupts), `IO.asm` (I/O page: VDC, VCE, PSG, timer, pad), `VDP_AGA.asm` (AGA renderer), `RTG.asm` (RTG renderer), `PSG.asm` (sound on Paula), `Menu.asm`, `GadToolsBox.asm` |
+| `src/` | the source: `Main.asm` (start-up, screen, input), `AGC.asm` (the AGA picture in the PC Engine's colours), `CPU.asm` (HuC6280), `PCE.asm` (frame and line loop, VDC interrupts), `IO.asm` (I/O page: VDC, VCE, PSG, timer, pad), `VDP_AGA.asm` (AGA renderer), `RTG.asm` (RTG renderer), `PSG.asm` (sound on Paula), `PSGMix.asm` (the software mix), `AHI.asm` and `ahi/` (sound through AHI), `States.asm` (save states), `Menu.asm`, `GadToolsBox.asm` |
 | `docs/package/` | the ReadMe that goes in the archive |
 | `docs/shots/` | screenshots |
 | `tools/` | `make_release.py`: builds the release binary and stages the drawer |
@@ -84,7 +88,7 @@ supported: SuperGrafx.
 ## Credit
 
 - **AmiPCEngine:** Juan Antonio Gomez Galvez (GUS Entertainment).
-- **Versions 1.0 to 2.7:** z00p.
+- **Versions 1.0 to 3.0:** z00p.
 - **Web and menu graphics:** Multivac.
 - **CD32 pad reading:** Afrotechmods / FAmiga.
 - **Thanks:** Zener and Sandman, and reassembler for his guidance and direction.
@@ -92,7 +96,7 @@ supported: SuperGrafx.
 
 ## Licence
 
-AmiPCEngine is freeware by Juan Antonio Gomez Galvez. Versions 1.0 to 2.7, by
+AmiPCEngine is freeware by Juan Antonio Gomez Galvez. Versions 1.0 to 3.0, by
 z00p, are community updates made and published with his permission. See [NOTICE.md](NOTICE.md).
 
 ## Trademarks

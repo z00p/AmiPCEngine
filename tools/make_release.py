@@ -30,6 +30,9 @@ OUTDIR    default release/drawer (not in git). Result:
           colour build is the BINARY). --colour-debug adds "AGA Colour Debug".
 --build-colour  run `sh build.sh colour` (and `colourdebug` with --build-debug)
           and stage them as --colour / --colour-debug.
+--ahi BINARY / --build-ahi  (3.0) the RTG AHI program (`sh build.sh rtgahi`,
+          build/AmiPCEngine_RTGAHI) as "RTG AHI": a tool icon with the ToolTypes RTG
+          and AHIMODE=AUTO, in a third column with the States drawer below it.
 --rtg-copy  "RTG" becomes a second copy of the program with a
           tool icon and the ToolType RTG instead of a project icon whose
           default tool is AGA. Costs one more binary in the archive.
@@ -60,12 +63,15 @@ FAST, FAST_DBG = "AGA", "AGA Debug"
 PCTOOLS = "PC Tools"                                  # 2.5: cdshrink, run on a PC
 COLOUR, COLOUR_DBG = "AGA Colour", "AGA Colour Debug"
 RTG, RTG_DBG = "RTG", "RTG Debug"
-PROGRAMS = {FAST, FAST_DBG, COLOUR, COLOUR_DBG, RTG, RTG_DBG}
+AHI = "RTG AHI"                                       # 3.0: the RTG AHI program (sh build.sh rtgahi)
+PROGRAMS = {FAST, FAST_DBG, COLOUR, COLOUR_DBG, RTG, RTG_DBG, AHI}
 MARKER = re.compile(r"\[(John to decide|check after|end of check|OPTION)")
 HOMEBREW_NOTE = ("Put your HuCard files (.pce) here, or browse to them anywhere else.\n"
                  "AmiPCEngine's Insert requester opens this drawer.\n")
 SAVES_NOTE = ("AmiPCEngine keeps each game's backup RAM here, one .bup file per game.\n"
               "Delete a game's file to start it afresh.\n")
+STATES_NOTE = ("The States menu keeps saved states here: four slots per game,\n"
+               "<game>.st1 to <game>.st4. Delete a file to free its slot.\n")
 
 
 # ---- text for the Amiga -----------------------------------------------------
@@ -282,9 +288,9 @@ def at(icon, x, y):
 
 # The main drawer's snapshotted layout (window-relative, icon top left): two columns, the
 # programs, then the drawers, then the text files; the window opens just big enough.
-COL = (60, 190)                                       # column centres
+COL = (60, 190, 320)                                  # column centres (3.0: a third for RTG AHI and States)
 ROW = (6, 100, 172, 244)                              # tops: programs (70 high), drawers, texts, PC Tools
-WIN = (300, 362)
+WIN = (430, 362)
 
 
 def col(c, w):
@@ -331,7 +337,8 @@ def build(mode):
         sys.exit("sh build.sh %s failed" % mode)
     return os.path.join(BASE, "build", {"release": "AmiPCEngine", "debug": "AmiPCEngine_Debug",
                                         "colour": "AmiPCEngine_Colour",
-                                        "colourdebug": "AmiPCEngine_ColourDebug"}[mode])
+                                        "colourdebug": "AmiPCEngine_ColourDebug",
+                                        "rtgahi": "AmiPCEngine_RTGAHI"}[mode])
 
 
 PADTESTS = {"PadTest.pce": "two", "PadTest6.pce": "six"}   # (2.5: a two- and a six-button reader)
@@ -363,8 +370,8 @@ def check_no_roms(out):
                 sys.exit("unexpected large file staged: %s (%d bytes)" % (p, os.path.getsize(p)))
 
 
-def stage(binary, out, version, draft, debug=None, rtg_copy=False, colour=None, colour_debug=None):
-    for b in (binary, debug, colour, colour_debug):
+def stage(binary, out, version, draft, debug=None, rtg_copy=False, colour=None, colour_debug=None, ahi=None):
+    for b in (binary, debug, colour, colour_debug, ahi):
         if b:
             check_binary(b, version, draft)
     if os.path.exists(out):
@@ -391,6 +398,9 @@ def stage(binary, out, version, draft, debug=None, rtg_copy=False, colour=None, 
         else:                                                          # a project icon for the program
             icon = tool_icon_with(tpl, ["RTG"], default_tool=tool)
             put(name + ".info", at(icon, col(1, tw), ROW[0]) if name == RTG else icon)
+    if ahi:                                                            # 3.0: the RTG AHI program, a tool icon
+        shutil.copy(ahi, os.path.join(d, AHI))
+        put(AHI + ".info", at(tool_icon_with(tpl, ["RTG", "AHIMODE=AUTO"]), col(2, tw), ROW[0]))
     for name, prog in ((COLOUR, colour), (COLOUR_DBG, colour_debug)):
         if prog:                                                       # the AGA colour program
             shutil.copy(prog, os.path.join(d, name))
@@ -409,6 +419,9 @@ def stage(binary, out, version, draft, debug=None, rtg_copy=False, colour=None, 
     os.makedirs(os.path.join(d, "Saves"))                              # backup RAM (the program makes it too)
     open(os.path.join(d, "Saves", "Saves go here.txt"), "wb").write(SAVES_NOTE.encode("ascii"))
     put("Saves.info", at(di, col(0, W), ROW[1]))
+    os.makedirs(os.path.join(d, "States"))                             # 3.0: save states (the program makes it too)
+    open(os.path.join(d, "States", "States go here.txt"), "wb").write(STATES_NOTE.encode("ascii"))
+    put("States.info", at(di, col(2, W), ROW[1]))
     page = draw_page()
     put("ReadMe.txt.info", project_icon(page, "SYS:Utilities/MultiView", col(0, W), ROW[2]))
     put("CHANGES.txt.info", project_icon(page, "SYS:Utilities/MultiView", col(1, W), ROW[2]))
@@ -432,9 +445,9 @@ def stage(binary, out, version, draft, debug=None, rtg_copy=False, colour=None, 
 
 def main():
     a = sys.argv[1:]
-    opts = {"--version": None, "--debug": None, "--colour": None, "--colour-debug": None}
+    opts = {"--version": None, "--debug": None, "--colour": None, "--colour-debug": None, "--ahi": None}
     flags = {"--draft": False, "--rtg-copy": False, "--build": False, "--build-debug": False,
-             "--build-colour": False}
+             "--build-colour": False, "--build-ahi": False}
     pos = []
     i = 0
     while i < len(a):
@@ -455,11 +468,13 @@ def main():
         opts["--colour"] = build("colour")
         if flags["--build-debug"]:
             opts["--colour-debug"] = build("colourdebug")
+    if flags["--build-ahi"]:
+        opts["--ahi"] = build("rtgahi")                # 3.0: the RTG AHI program
     if not pos or len(pos) > 2:
         sys.exit(__doc__)
     out = pos[1] if len(pos) > 1 else os.path.join(BASE, "release", "drawer")
     stage(pos[0], out, opts["--version"], flags["--draft"], opts["--debug"], flags["--rtg-copy"],
-          opts["--colour"], opts["--colour-debug"])
+          opts["--colour"], opts["--colour-debug"], opts["--ahi"])
 
 
 if __name__ == "__main__":

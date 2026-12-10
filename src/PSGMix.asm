@@ -5,7 +5,8 @@
 ; frame, 1.5 dB volume steps per side. MIXV2 bit 0: notes from about 695 Hz up
 ; read a wave table averaged over the span of one output sample (no aliasing).
 ; MIXV2 bit 1, HuCards: a DC filter, an automatic gain and a soft knee instead
-; of the fixed 0.32 a channel and clipping. No LFO and no per-line registers yet.
+; of the fixed 0.32 a channel and clipping. No per-line registers yet. The LFO only in
+; the RTG AHI program (MixLfo: channel 0 bent every MIXLFON samples, MixLfoPlay).
 ;
 ; The registers used for a frame's block are those at the end of that PCE frame.
 ; Without SOUNDMIX a HuCard never comes here: PSGDdaFrame tests PSGMixOn, the
@@ -40,7 +41,12 @@ PSGMixFrame:
 	TST.B	MixRun
 	BNE.S	.go
 	BSR	MixStart
-.go:	JSR	SndFrame
+.go:
+	IFNE	AHI
+	JSR	MixOutFrame		; AHI or Paula (src/AHI.asm)
+	ELSE
+	JSR	SndFrame
+	ENDC
 	MOVE.W	D0,MixN
 	MOVEQ	#0,D1
 	MOVE.W	D0,D1
@@ -51,6 +57,9 @@ PSGMixFrame:
 	SUBQ.W	#1,D0
 .c:	CLR.L	(A0)+
 	DBF	D0,.c
+	IFNE	MixLfo1
+	BSR	MixLfoFrame		; the LFO: channel 1's index, this frame
+	ENDC
 	MOVEQ	#0,D6
 	IFNE	CdPsgMute
 	BRA.S	.chx			; test: the PSG left out (CD audio and ADPCM alone)
@@ -106,12 +115,21 @@ PSGMixFrame:
 	JSR	CdMixFrame		; a CD game: CD audio and ADPCM added
 .ncd:
 	ENDC
+	IFNE	AHI
+	IFEQ	AhiWarmOff
+	JSR	MixWarm			; Sound tone Warm while AHI plays (src/AHI.asm)
+	ENDC
+	ENDC
 	IFNE	MixDump
 	BSR	MixDumpFrame
 	ENDC
 	LEA	MixBuf,A0
 	MOVE.W	MixN,D0
+	IFNE	AHI
+	JSR	MixOutPut
+	ELSE
 	JSR	SndPut
+	ENDC
 	IFNE	DbgRows
 	JSR	DbgTod
 	MOVE.W	D0,D1
@@ -180,9 +198,26 @@ MixChan:
 	BMI	MixNoise
 .tone:	CMP.W	#1,D6
 	BNE.S	.nolfo
+	IFNE	MixLfo1
+	TST.B	MixLfoOn
+	BEQ.S	.nolfo			; LFO off (or bit 7): channel 1 as any channel
+	CMP.L	#8,MixLfoClk
+	BCS	.ret			; above ~14 kHz
+	CLR.W	(MixF.L,D6.W*2)		; after the LFO: its own step worked out again
+	MOVE.L	MixLfoPh0,(MixPhase.L,D6.W*4)	; the LFO's index is channel 1's wave index
+	MOVE.L	MixLfoInc,D0
+	MOVE.L	D0,(MixInc.L,D6.W*4)
+	MOVEQ	#19,D3
+	LSR.L	D3,D0			; wave steps a sample, 8.8
+	TST.W	D0
+	BNE	.sp
+	MOVEQ	#1,D0
+	BRA	.sp
+	ELSE
 	MOVE.B	PSGLfo+1,D0
 	AND.B	#$03,D0
 	BNE	.ret			; LFO on: channel 1 only modulates channel 0
+	ENDC
 .nolfo:	MOVEQ	#0,D1
 	MOVE.B	3(A5),D1
 	AND.B	#$0F,D1
@@ -196,7 +231,11 @@ MixChan:
 	CMP.W	(MixF.L,D6.W*2),D1
 	BEQ.S	.inc
 	MOVE.W	D1,(MixF.L,D6.W*2)
+	IFNE	AHI
+	MOVE.L	MixKRun,D0			; this run's rate
+	ELSE
 	MOVE.L	#MIXK,D0
+	ENDC
 	DIVU.L	D1,D0
 	LSL.L	#5,D0
 	MOVE.L	D0,(MixInc.L,D6.W*4)
@@ -253,7 +292,24 @@ MixChan:
 	MOVE.B	(A0)+,D0
 	MOVE.L	(A2,D0.W*4),(A1)+
 	DBF	D1,.w
-.play:	LEA	MixBuf,A1
+.play:
+	IFNE	MixLfo
+	TST.W	D6
+	BNE.S	.pl0
+	IFNE	MixLfo1
+	MOVE.B	MixLfoOn,D0
+	BNE	MixLfoPlay		; channel 0 bent by the LFO
+	ELSE
+	MOVE.B	PSGLfo+1,D0
+	BPL.S	.lfr
+	CLR.L	MixLfoPh		; bit 7: the LFO held at its start
+	BRA.S	.pl0
+.lfr:	AND.B	#3,D0
+	BNE	MixLfoPlay		; channel 0 bent by the LFO
+	ENDC
+.pl0:
+	ENDC
+	LEA	MixBuf,A1
 	MOVE.L	(MixPhase.L,D6.W*4),D1
 	MOVE.L	(MixInc.L,D6.W*4),D2
 	MOVE.W	MixN,D7
@@ -285,6 +341,151 @@ MixChan:
 	ENDC
 	MOVE.L	D1,(MixPhase.L,D6.W*4)
 .ret:	RTS
+
+	IFNE	MixLfo
+; Channel 0 while the LFO is on: played in runs of MIXLFON samples, its frequency bent at the
+; start of each run as the chip bends it (PSG.asm PSGLfoMod): channel 1's wave sample at the
+; LFO's index, less 16, x1, x4, x16 for modes 1-3, added to F0 as a 12-bit sum. The index
+; steps every F1 x LFO frequency clocks (0 = 256), in MixLfoPh (as MixPhase: 32 steps = 2^32;
+; the steps wrap, so very fast settings alias rather than overflow). The box table stays the
+; one for F0 itself. D0.b = the mode (1-3), A3 = the box levels. Uses D0-D5, D7, A0-A4.
+MIXLFON	= 16
+MixLfoPlay:
+	MOVEQ	#0,D5
+	MOVE.B	D0,D5
+	SUBQ.W	#1,D5
+	ADD.W	D5,D5			; the bend's shift: 0, 2, 4
+	IFNE	MixLfo1
+	MOVE.L	MixLfoInc,A4		; the LFO's step a sample
+	MOVE.L	MixLfoPh0,A0		; its index at the frame's start (MixLfoFrame moves MixLfoPh on)
+	ELSE
+	LEA	PSGBuffer+8,A0		; channel 1
+	MOVEQ	#0,D1
+	MOVE.B	3(A0),D1
+	AND.B	#$0F,D1
+	LSL.W	#8,D1
+	MOVE.B	2(A0),D1
+	TST.W	D1
+	BNE.S	.f1
+	MOVE.W	#$1000,D1
+.f1:	MOVEQ	#0,D2
+	MOVE.B	PSGLfo,D2
+	BNE.S	.g
+	MOVE.W	#256,D2
+.g:	MULU.W	D2,D1			; clocks an LFO step
+	MOVE.L	MixKRun,D0
+	DIVU.L	D1,D0
+	LSL.L	#5,D0
+	MOVE.L	D0,A4			; the LFO's step a sample
+	ENDC
+	LEA	MixLevelF,A2		; channel 0's 249 levels
+	LEA	MixBuf,A1
+	MOVE.L	MixPhase,D1
+	MOVEQ	#8,D4
+	MOVE.W	MixN,D3			; samples left
+	IFNE	MixLfo1
+.run:	MOVE.L	A0,D0
+	ELSE
+.run:	MOVE.L	MixLfoPh,D0
+	ENDC
+	ROL.L	#5,D0
+	AND.W	#31,D0			; the LFO's index
+	MOVEQ	#0,D2
+	MOVE.B	(PSGWave+32.L,D0.W),D2
+	SUB.W	#16,D2
+	ASL.W	D5,D2
+	ADD.W	MixF,D2
+	IFEQ	NO_LFOWRAP
+	AND.W	#$FFF,D2		; a 12-bit sum: past 0 or $FFF it wraps, 0 = $1000
+	BNE.S	.nz
+	MOVE.W	#$1000,D2
+.nz:
+	ELSE
+	BGT.S	.lo
+	MOVEQ	#1,D2
+.lo:	CMP.W	#$FFF,D2
+	BLS.S	.nz
+	MOVE.W	#$FFF,D2
+.nz:	AND.L	#$FFFF,D2
+	ENDC
+	MOVE.L	MixKRun,D0
+	DIVU.L	D2,D0
+	LSL.L	#5,D0
+	MOVE.L	D0,D2			; the bent step a sample
+	MOVEQ	#MIXLFON,D7
+	CMP.W	D7,D3
+	BCC.S	.n
+	MOVE.W	D3,D7
+.n:	SUB.W	D7,D3
+	MOVE.L	A4,D0
+	MULU.L	D7,D0
+	IFNE	MixLfo1
+	ADD.L	D0,A0			; the LFO moves on by the run
+	ELSE
+	ADD.L	D0,MixLfoPh		; the LFO moves on by the run
+	ENDC
+	SUBQ.W	#1,D7
+.l:	MOVE.L	D1,D0
+	SWAP	D0
+	LSR.W	D4,D0
+	ADD.L	D2,D1
+	MOVE.W	(A3,D0.W*2),D0		; the box level, x 4
+	MOVE.L	(A2,D0.W),D0
+	ADD.L	D0,(A1)+
+	DBF	D7,.l
+	TST.W	D3
+	BNE.S	.run
+	MOVE.L	D1,MixPhase
+	RTS
+	ENDC
+
+	IFNE	MixLfo1
+; Once a frame, before the channels. The chip's LFO is channel 1's own wave index, stepping
+; every F1 x LFO frequency clocks (0 = 256) while channel 1 is on, whether or not channel 0
+; plays; channel 1 stays audible at that period (Mesen, MAME). Sets MixLfoOn (the mode, 0 =
+; no bend), MixLfoInc, MixLfoClk, MixLfoPh0 (the index at this frame's start) and moves
+; MixLfoPh on by the frame. Bit 7: the LFO off and held at its start. Channel 1 off: its
+; index stands and nothing is bent; channel 1 on DDA is left out. Uses D0-D2/A0.
+MixLfoFrame:
+	SF	MixLfoOn
+	MOVE.B	PSGLfo+1,D0
+	BPL.S	.on
+	CLR.L	MixLfoPh		; bit 7: held at its start
+	RTS
+.on:	AND.B	#3,D0
+	BEQ.S	.x
+	LEA	PSGBuffer+8,A0		; channel 1
+	MOVE.B	4(A0),D1
+	BPL.S	.x			; channel 1 off
+	BTST	#6,D1
+	BNE.S	.x			; DDA
+	MOVE.B	D0,MixLfoOn
+	MOVEQ	#0,D1
+	MOVE.B	3(A0),D1
+	AND.B	#$0F,D1
+	LSL.W	#8,D1
+	MOVE.B	2(A0),D1
+	TST.W	D1
+	BNE.S	.f1
+	MOVE.W	#$1000,D1
+.f1:	MOVEQ	#0,D2
+	MOVE.B	PSGLfo,D2
+	BNE.S	.g
+	MOVE.W	#256,D2
+.g:	MULU.W	D2,D1			; clocks an LFO step
+	MOVE.L	D1,MixLfoClk
+	MOVE.L	MixKRun,D0
+	DIVU.L	D1,D0
+	LSL.L	#5,D0
+	MOVE.L	D0,MixLfoInc		; the step a sample
+	MOVE.L	MixLfoPh,D1
+	MOVE.L	D1,MixLfoPh0
+	MOVEQ	#0,D2
+	MOVE.W	MixN,D2
+	MULU.L	D2,D0
+	ADD.L	D0,MixLfoPh		; this frame's steps (the index wraps)
+.x:	RTS
+	ENDC
 
 ; D0 = balance of this side, D1 = 31 - volume, D4 = master balance in its high
 ; nibble -> D2.w = gain (0 when either is 0). Keeps D1, D3, D4.
@@ -609,7 +810,14 @@ MixAgcOut:
 	BCS.S	.g
 	CLR.W	MixAgcN
 	ADDQ.W	#1,D3
-.g:	MOVE.W	D3,MixAgcI
+.g:
+	IFNE	AhiFix
+	TST.B	AhiPlay
+	BEQ.S	.g1
+	MOVEQ	#2,D3			; AHI: the fixed gain, x2 of half scale (the CD games' level)
+.g1:
+	ENDC
+	MOVE.W	D3,MixAgcI
 	MOVE.W	(A1,D3.W*2),D2		; gain, 128 = x1 of half scale
 	MULU.W	D2,D6
 	LSR.L	#7,D6
@@ -630,10 +838,19 @@ MixAgcOut:
 	ASR.L	#7,D0
 	BPL.S	.kp
 	NEG.L	D0
+	IFNE	AHI
+	BSR	MixKnee			; (AHI: MixTone is longer)
+	ELSE
 	BSR.S	MixKnee
+	ENDC
 	NEG.W	D0
 	BRA.S	.kw
-.kp:	BSR.S	MixKnee
+.kp:
+	IFNE	AHI
+	BSR	MixKnee
+	ELSE
+	BSR.S	MixKnee
+	ENDC
 .kw:	MOVE.W	D0,(A0)+
 	DBF	D7,.k
 	RTS
@@ -642,6 +859,46 @@ MixAgcOut:
 ; octave, about the A500's fixed filter), bilinear at 22168 Hz, coefficients x 16384 (as Arnold's
 ; Sound tone): y = (6973 * (x + x1) + 2437 * y1 + 8192) >> 14. The gain is at most 1, so y fits a word.
 ; It takes off the top octave the 22 kHz mix aliases into. Uses D0-D7/A0-A1.
+	IFNE	AHI
+MixTone:			; (the coefficients at this run's rate, src/AHI.asm)
+	LEA	MixBuf,A0
+	LEA	MixToneS,A1
+	MOVEM.W	(A1),D2-D5		; x1, y1 left; x1, y1 right
+	MOVE.W	MixN,D7
+	SUBQ.W	#1,D7
+.t:	MOVE.W	(A0),D0			; left
+	MOVE.W	D0,D1
+	MULS.W	MixTB,D1
+	MULS.W	MixTB,D2
+	ADD.L	D2,D1
+	MULS.W	MixTA,D3
+	ADD.L	D3,D1
+	ADD.L	#8192,D1
+	ASR.L	#8,D1
+	ASR.L	#6,D1
+	MOVE.W	D0,D2
+	MOVE.W	D1,D3
+	MOVE.W	D1,(A0)+
+	MOVE.W	(A0),D0			; right
+	MOVE.W	D0,D1
+	MULS.W	MixTB,D1
+	MULS.W	MixTB,D4
+	ADD.L	D4,D1
+	MULS.W	MixTA,D5
+	ADD.L	D5,D1
+	ADD.L	#8192,D1
+	ASR.L	#8,D1
+	ASR.L	#6,D1
+	MOVE.W	D0,D4
+	MOVE.W	D1,D5
+	MOVE.W	D1,(A0)+
+	DBF	D7,.t
+	MOVE.W	D2,(A1)+
+	MOVE.W	D3,(A1)+
+	MOVE.W	D4,(A1)+
+	MOVE.W	D5,(A1)
+	RTS
+	ELSE
 MixTone:
 	LEA	MixBuf,A0
 	LEA	MixToneS,A1
@@ -681,6 +938,7 @@ MixTone:
 	MOVE.W	D5,(A1)
 	RTS
 	ENDC
+	ENDC
 
 ; D0.L = level, 0 or more -> D0.w, at most 32767. Uses D1.
 MixKnee:
@@ -716,6 +974,76 @@ MixHold:
 
 ; Noise on channels 4 and 5: a new random level whenever the phase wraps, every
 ; sample when the noise is faster than the output.
+	IFNE	MixNBox
+; MixNBox: each sample is the LFSR's output averaged over the span the sample covers
+; (a box, as the tones'), in eighths of a level through MixLevelF. The LFSR steps every
+; d * 64 clocks (d = NF xor 31; 0 = 32). S = LFSR steps a sample, 16.16 = MixKRun /
+; (clocks * 64); MixPhase holds the position in the current step (16 bits), MixNCur its
+; bit (0 / 1). Uses D0-D5, D7, A1, A3.
+MixNoise:
+	MOVEQ	#$1F,D0
+	AND.B	7(A5),D0
+	EOR.B	#$1F,D0
+	LSL.W	#6,D0			; clocks a step
+	BNE.S	.c
+	MOVEQ	#32,D0
+.c:	LSL.L	#6,D0
+	MOVE.L	MixKRun,D2
+	DIVU.L	D0,D2			; S
+	MOVE.L	#248<<16,D0
+	DIVU.L	D2,D0
+	MOVE.L	D0,MixNR		; 248 / S, 16.16: time at 1 -> eighths
+	LEA	MixLevelF,A3
+	MOVE.W	D6,D0
+	LSL.W	#8,D0
+	LSL.W	#2,D0
+	ADD.W	D0,A3			; this channel's 249 levels
+	MOVE.L	MixLfsr,D5
+	MOVE.L	(MixPhase.L,D6.W*4),D1
+	AND.L	#$FFFF,D1
+	MOVEQ	#0,D7
+	TST.L	(MixNCur.L,D6.W*4)
+	BEQ.S	.b0
+	BSET	#16,D7			; bit 16 of D7: the LFSR's output
+.b0:	MOVE.W	MixN,D7
+	SUBQ.W	#1,D7
+	LEA	MixBuf,A1
+.s:	MOVE.L	D2,D0			; what is left of the sample, in steps
+	MOVEQ	#0,D3			; the time the output was 1
+.k:	MOVE.L	#$10000,D4
+	SUB.L	D1,D4			; what is left of this step
+	CMP.L	D4,D0
+	BCS.S	.e			; the sample ends inside it
+	BTST	#16,D7
+	BEQ.S	.k0
+	ADD.L	D4,D3
+.k0:	SUB.L	D4,D0
+	MOVEQ	#0,D1
+	BCLR	#16,D7
+	LSR.L	#1,D5
+	BCC.S	.k
+	EOR.L	#$80200003,D5
+	BSET	#16,D7
+	BRA.S	.k
+.e:	BTST	#16,D7
+	BEQ.S	.e0
+	ADD.L	D0,D3
+.e0:	ADD.L	D0,D1
+	MULU.L	MixNR,D3
+	ADD.L	#$8000,D3
+	SWAP	D3			; eighths, 0-248
+	MOVE.L	(A3,D3.W*4),D3
+	ADD.L	D3,(A1)+
+	DBF	D7,.s
+	MOVE.L	D1,(MixPhase.L,D6.W*4)
+	MOVEQ	#0,D0
+	BTST	#16,D7
+	SNE	D0
+	NEG.B	D0
+	MOVE.L	D0,(MixNCur.L,D6.W*4)
+	MOVE.L	D5,MixLfsr
+	RTS
+	ELSE
 MixNoise:
 	MOVEQ	#$1F,D0
 	AND.B	7(A5),D0
@@ -723,7 +1051,11 @@ MixNoise:
 	MOVEQ	#-1,D2
 	CMP.W	#3,D0
 	BCS.S	.fast
+	IFNE	AHI
+	MOVE.L	MixKRun,D2
+	ELSE
 	MOVE.L	#MIXK,D2
+	ENDC
 	DIVU.L	D0,D2
 	LSL.L	#4,D2
 .fast:	MOVE.L	124(A2),A3		; level 31
@@ -749,6 +1081,7 @@ MixNoise:
 	MOVE.L	D3,(MixNCur.L,D6.W*4)
 	MOVE.L	D5,MixLfsr
 	RTS
+	ENDC
 
 ; This frame's DDA samples, each from its place in the frame to the next, the
 ; level held. Timer-driven (PSGTickCheck): by tick, from the first write's line,
@@ -841,6 +1174,9 @@ MixFillTo:
 
 ; First frame of a run: from the main loop, the OS frozen.
 MixStart:
+	IFNE	AHI
+	JSR	AhiRatePaula		; (AhiStart sets AHI's)
+	ENDC
 	LEA	MixCfg,A0
 	MOVE.L	#PSGDdaRing,SC_RING(A0)
 	MOVE.W	#MIXBLK,SC_BLOCK(A0)
@@ -871,7 +1207,16 @@ MixStart:
 	TST.L	MixLfsr
 	BNE.S	.lf
 	MOVE.L	#$ACE1ACE1,MixLfsr
-.lf:	JSR	SndStart
+.lf:
+	IFNE	AHI
+	TST.B	AhiOn
+	BEQ.S	.pa
+	JSR	AhiStart		; AHI: the frame, SaStart, the thaw (Paula stays opened, the fallback)
+	ST	MixRun
+	RTS
+.pa:
+	ENDC
+	JSR	SndStart
 	ST	MixRun
 	RTS
 
@@ -883,7 +1228,17 @@ MixStop:
 	TST.B	MixRun
 	BEQ.S	.x
 	SF	MixRun
+	IFNE	AHI
+	TST.B	AhiPlay
+	BEQ.S	.pa
+	JSR	AhiStop			; still thawed: AHI off, then frozen
+	BRA.S	.st
+.pa:
+	ENDC
 	JSR	SndStop
+	IFNE	AHI
+.st:
+	ENDC
 	MOVE.L	#-1,PSGWaveDirty
 	MOVE.L	#-1,PSGWaveDirty+4
 .x:	MOVEM.L	(SP)+,D0-D1/A0-A1
@@ -1071,7 +1426,11 @@ MixDumpPtr:	DC.L	MixDumpBuf
 
 	SECTION	MixBss,BSS
 	CNOP	0,4
+	IFNE	AHI
+MixBuf:		DS.L	SA_MAXN+4	; a block at AHI's rate (or Paula's)
+	ELSE
 MixBuf:		DS.L	446+4		; a block, L * 65536 + R, then L, R
+	ENDC
 MixLevel:	DS.L	6*32		; per channel: value of each of the 32 levels
 MixWaveT:	DS.L	6*32		; per channel: value of each wave step
 	IFNE	MIXFINE
@@ -1084,6 +1443,19 @@ MixInc:		DS.L	6
 MixNCur:	DS.L	6
 MixLineStep:	DS.L	1
 MixLfsr:	DS.L	1
+	IFNE	MixLfo
+MixLfoPh:	DS.L	1		; the LFO's index, 5.27 (MixLfoPlay)
+	ENDC
+	IFNE	MixLfo1
+MixLfoPh0:	DS.L	1		; MixLfoPh at this frame's start
+MixLfoInc:	DS.L	1		; the LFO's step a sample
+MixLfoClk:	DS.L	1		; clocks an LFO step (F1 x LFO frequency)
+MixLfoOn:	DS.B	1		; this frame's mode, 0 = no bend
+	EVEN
+	ENDC
+	IFNE	MixNBox
+MixNR:		DS.L	1		; MixNoise: 248 / S, 16.16
+	ENDC
 MixLines:	DS.L	1		; DbgRows: scan lines in the mix
 MixF:		DS.W	6		; the frequency MixInc was made for
 	IFNE	MIXV2
@@ -1109,6 +1481,10 @@ MixStatOut:	DS.B	SST_SIZE
 	ENDC
 	IFNE	MixDump
 	SECTION	MixDumpB,BSS
+	IFGT	MixDump-1
+MixDumpBuf:	DS.B	MixDump		; (MixDump=N > 1: N bytes)
+	ELSE
 MixDumpBuf:	DS.B	8000000
+	ENDC
 MixDumpEnd:
 	ENDC

@@ -38,6 +38,9 @@ LupaArgs:
 .tab:	DC.W	.aga-.tab,.rtg-.tab,.one-.tab,.menu-.tab,.prof-.tab
 	DC.W	.val-.tab,.val-.tab,.val-.tab,.val-.tab
 	DC.W	.next-.tab,.next-.tab	; SOUNDMIX, PLAINNTSC: RtgCliArg's words, not a file name
+	IFNE	AHI
+	DC.W	.val-.tab		; AHIMODE (RtgCliArg's too)
+	ENDC
 .aga:	MOVE.B	#1,LupaDisp
 	BRA	.next
 .rtg:	MOVE.B	#2,LupaDisp
@@ -323,7 +326,11 @@ LupaTestCnt:	DC.L	LupaTest	; (test builds) frames left in the game
 LupaMax=256
 LupaKeys:	DC.B	"AGA",0,"RTG",0,"ONEGAME",0,"MENU",0,"PROFILE",0
 		DC.B	"PREFS",0,"P",0,"RTGMODE",0,"SCANLINES",0
-		DC.B	"SOUNDMIX",0,"PLAINNTSC",0,0
+		DC.B	"SOUNDMIX",0,"PLAINNTSC",0
+	IFNE	AHI
+		DC.B	"AHIMODE",0
+	ENDC
+		DC.B	0
 LupaKAga:	DC.B	"AGA",0
 LupaKOne:	DC.B	"ONEGAME",0
 LupaKMenu:	DC.B	"MENU",0

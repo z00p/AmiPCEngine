@@ -593,6 +593,9 @@ NO_REL26=0
 	IFND	NO_REL27	; 1 = 2.6 version texts
 NO_REL27=0
 	ENDC
+	IFND	NO_REL30	; 1 = 2.7 version texts
+NO_REL30=0
+	ENDC
 	IFND	RTGCONS		; the default RTG colours, 1 = Console: through a colour matrix (less saturated, blue weaker, 2.7); 0 = straight RGB levels (2.6)
 RTGCONS=1
 	ENDC
@@ -701,6 +704,52 @@ PalRun=(1-NO_AGCCONS)&(1-PalBoth)	; the Colours menu: this run's pair only
 NO_CDSND=0
 	ENDC
 CdSndOff=NO_CDSND|NO_CD|MixOff
+	IFND	AHI	; 1 = the RTG AHI program: CD and Arcade Card games (and HuCards, unless NO_AHIHU=1) on the RTG display play the mix through AHI, the OS let in while they play (src/AHI.asm, src/ahi: the ahi-framework module); the AGA display and a mode that won't open stay on Paula. 0 = no AHI at all (every other program)
+AHI=0
+	ENDC
+AHI_KEEPRQ=$2004		; INTREQ: EXTER, SOFTINT (the OS's, in the AHI program)
+	IFND	AHI_KEEPL6	; 1 = (the default: on the A1200 every take with it is clean) a run that opened AHI keeps INTEN and EXTER as the OS had them through the takeover, so the AHI driver's level 6 interrupt is served all the way from AHIC_Play to the first sound frame. emu68hdmi counts one finished DMA segment a call: with level 6 held off for more than a segment (16 ms) several calls become one, the count falls behind the DMA and from then on it may refill the segment that is playing (the start of every segment plays the ring's old audio). 0 = level 6 off from the takeover until AhiStart's thaw
+AHI_KEEPL6=1
+	ENDC
+	IFND	AHI_SLIP	; N = (test, AutoExit builds) level 6 held off for 3 frames from play frame N, to show what a held-off driver interrupt does to the stream. 0 = never
+AHI_SLIP=0
+	ENDC
+	IFND	AHI_GAPLOG	; 1 = (test, AutoExit builds) the result's ahi line also says how long level 6 was held off at the start: note = lines from SaOpen's return to the takeover's INTENA clear << 16, err = lines from that clear to AhiStart's thaw << 16 (CIA-B's line count, about 64 us a line)
+AHI_GAPLOG=0
+	ENDC
+	IFND	NO_AHIWARM	; 1 = Sound tone Warm in the AHI program is the Amiga's own audio filter only, which filters Paula but not HDMI; 0 = while AHI plays, Warm is made in software instead (MixWarm): a 12 dB an octave Butterworth low-pass at 3275 Hz on the whole mix, the A1200's power-light filter, as Arnold's Warm
+NO_AHIWARM=0
+	ENDC
+AhiWarmOff=ToneOff|NO_AHIWARM|(1-AHI)
+	IFND	NO_AHICD44	; 1 = the RTG AHI program keeps CD audio at 22050 Hz as the other programs (each two of the disc's samples averaged); 0 = it keeps the disc's 44.1 kHz in RAM (twice the RAM) and plays every sample while AHI plays, the pair averaged as before on Paula (CD.asm, AuCap)
+NO_AHICD44=0
+	ENDC
+AhiCd44=AHI&(1-NO_AHICD44)&(1-CdSndOff)
+	IFND	NO_AHIHU	; 1 = HuCards in the RTG AHI program stay on Paula's voices (step 2a); 0 = a HuCard on the RTG display plays through the mix and AHI as CD games do, with the LFO in the mix (PSGMix.asm MixLfoPlay)
+NO_AHIHU=0
+	ENDC
+AhiHu=AHI&(1-NO_AHIHU)&(1-MixOff)
+	IFND	NO_MIXLFO	; 1 = the mix leaves channel 0 steady while the LFO is on; 0 = (the RTG AHI program with HuCards) channel 0 bent by channel 1's wave every MIXLFON samples, as the chip does
+NO_MIXLFO=0
+	ENDC
+MixLfo=AhiHu&MIXFINE&(1-NO_PSGLFO)&(1-NO_MIXLFO)
+	IFND	NO_MIXLFO1	; 1 = channel 1 is silent while it drives the LFO, and the LFO steps only while channel 0 plays (2b); 0 = as Mesen and MAME: channel 1 stays audible, its wave at the LFO's slow period, and the LFO is channel 1's own index, stepped once a frame while channel 1 is on
+NO_MIXLFO1=0
+	ENDC
+MixLfo1=MixLfo&(1-NO_MIXLFO1)
+	IFND	NO_MIXNBOX	; 1 = noise faster than the mix's rate takes a new level every sample (all its power lands in the audio band); 0 = (the RTG AHI program) each sample is the noise averaged over the sample's span, as the tones' box filter: the chip's fastest noise is about 3.5 dB quieter in the band, as in Mesen
+NO_MIXNBOX=0
+	ENDC
+MixNBox=AhiHu&MIXFINE&(1-NO_MIXNBOX)
+	IFND	NO_AHIFIX	; 1 = HuCards on AHI keep the mix's automatic gain (x0.5 to x4 in 3 dB steps, as SOUNDMIX); 0 = while AHI plays, a HuCard's mix has one fixed gain, the CD games' level, with the soft knee and the DC filter: games keep the chip's loudness against each other
+NO_AHIFIX=0
+	ENDC
+AhiFix=AhiHu&(1-NO_AHIFIX)
+	IFNE	AHI
+	IFNE	CdSndOff|ProfOn
+	FAIL	AHI needs the CD sound and the mix, and ProfOn's own level 6 can't go with the thaw
+	ENDC
+	ENDC
 	IFND	NO_ADSTART	; 1 = an ADPCM clip starts from the decoder state the last one left; 0 = from the centre, as Mesen
 NO_ADSTART=0
 	ENDC
@@ -714,6 +763,42 @@ ScanOff=NO_SCANLINES|NO_RTG|NO_RTGFIX	; the scanline code is in RTG.asm (needs t
 	IFND	SCANDEF	; test builds: the scanline setting before prefs / ToolType (0 Off, 1-3 = 25/50/75%, 4 Blended, 5 light, 6 strong)
 SCANDEF=0
 	ENDC
+	IFND	NO_STATES	; 1 = no save states; 0 = the States menu: four slots a game, PROGDIR:States/<name>.st1-4 (States.asm, HuCards)
+NO_STATES=0
+	ENDC
+StOff=NO_STATES|NO_MENU2|NO_BRAMSAVE|NO_TIMER|NO_VDCDMA|NO_VBLUNIT|NO_BLKFIX|NO_BLKTIME|NO_PSGWAVE|NO_SF2|NO_POPRAM|NO_BCD|NO_CSL|NO_CLIDELAY|NO_IOBUF|NO_SIX|NO_TAP|NO_VDCREAD|NO_VDLATE|NO_VDMID|NO_RTG	; every value a state holds exists
+	IFND	StSum		; AutoExit test builds (EMBED): a sum of the state each frame -> PROGDIR:AmiPCE.sums
+StSum=0
+	ENDC
+	IFND	StSaveAt	; AutoExit test builds: the state at this frame -> PROGDIR:st_<frame>.pcs (OS alive, then Continue)
+StSaveAt=0
+	ENDC
+	IFND	StSaveEvery	; with StSaveAt: again every this many frames
+StSaveEvery=0
+	ENDC
+	IFND	StLoad		; AutoExit test builds: start from PROGDIR:stin.pcs (Power ON + the state)
+StLoad=0
+	ENDC
+	IFND	StRound		; with StLoad: the state saved again before the first frame -> PROGDIR:strt.pcs
+StRound=0
+	ENDC
+	IFND	StRefuse	; AutoExit test builds: at this frame every PROGDIR:bad/bNNN.pcs is checked (none may load)
+StRefuse=0
+	ENDC
+	IFND	StFuzz		; AutoExit test builds: from this frame each PROGDIR:fz/fNNN.pcs is checked, and run StFuzzRun frames if it passes
+StFuzz=0
+	ENDC
+	IFND	StFuzzRun
+StFuzzRun=60
+	ENDC
+	IFND	StPad		; test builds: this many bytes (a multiple of 8) early in the code, so the program's addresses move
+StPad=0
+	ENDC
+	IFND	StMenu		; MenuAuto test builds: Insert PCE:auto1.pce, then the States menu's items in turn -> PROGDIR:stmenu.txt
+StMenu=0
+	ENDC
+StTest=StSum|StSaveAt|StLoad|StRefuse|StFuzz	; (AutoExit test builds)
+StVisit=StSaveAt|StRefuse|StFuzz|StRound	; (test builds that leave the loop with the OS alive)
 TallOff=NO_TALLMENU|NO_RTG|NO_RTGFIX	; the tall menu code is in RTG.asm
 BigOff=NO_BIGMENU|TallOff	; the big RTG menu (BigMenu.asm) draws through the tall menu's Tall* helpers
 TgOff=NO_TITLEGAD|BigOff	; the big menu's own title bar close / depth gadgets (BigMenu.asm)
@@ -788,6 +873,9 @@ CodeHunkStart:
 	ENDC
 	nop
 	JMP	Vamos
+	IFNE	StPad
+	DS.B	StPad		; (test builds) the code and data after this move
+	ENDC
 	MOVEM.L	Debug,D0-D7/A0-A6
 
 	INCLUDE "Log.asm"
@@ -823,6 +911,13 @@ NF_Menu:
 	divu.l	#8*1024,d0
 	MOVE.W	D0,PagCart
 
+	IFEQ	StOff
+	IFNE	AutoExit
+	IFNE	StTest
+	JSR	StTestStart	; (test builds) OS alive: a state to start from
+	ENDC
+	ENDC
+	ENDC
 
 	moveq	#0,d7
 	BRA.S	EmulatorStart
@@ -842,7 +937,11 @@ NF_Menu:
 	IFEQ	NO_REL251
 	IFEQ	NO_REL26
 	IFEQ	NO_REL27
+	IFEQ	NO_REL30
+	DC.B	"$VER:AmiPC-Engine Emulator v3.0 (10.12.26)",0,0
+	ELSE
 	DC.B	"$VER:AmiPC-Engine Emulator v2.7 (3.12.26)",0,0
+	ENDC
 	ELSE
 	DC.B	"$VER:AmiPC-Engine Emulator v2.6 (28.11.26)",0,0
 	ENDC
@@ -958,6 +1057,9 @@ EmulatorStart:
 	JSR	AgcOpen
 	ENDC
 	ENDC
+	IFNE	AHI
+	JSR	AhiRunOpen		; OS alive: AHI for a CD game on the RTG display
+	ENDC
 	JSR	CongelaAMIGA
 	IFEQ	NO_RTG
 	JSR	RtgTakeover		; RTG: bitplane, copper and sprite DMA off
@@ -973,6 +1075,12 @@ CdMixNo:
 	BEQ.S	HuMixNo
 	ST	PSGMixOn		; SOUNDMIX: a HuCard through the mix, AGA or RTG
 HuMixNo:
+	ENDC
+	IFNE	AhiHu
+	TST.B	AhiOn
+	BEQ.S	HuAhiNo
+	ST	PSGMixOn		; the RTG AHI program: a HuCard through the mix when AHI opened
+HuAhiNo:
 	ENDC
 
 	JSR	InitPSG
@@ -1024,10 +1132,34 @@ RestartGame:
 	ENDC
 
 
+	IFEQ	StOff
+	CLR.L	StFrame			; frames since Power ON
+	SF	StBupOld
+	ENDC
 	MOVE.L	DirCart,A0
 	ADD.W	#$0080,A0
 	MOVE.W	PagCart,D0
 	BSR	PCE_SetCardtridge
+	IFEQ	StOff
+	TST.L	StPend
+	BEQ.S	StRgNo
+	JSR	StApply			; Load state: the checked state over the new machine
+	MOVEM.L	StRegs,D0-D7/A0-A6
+	IFNE	AutoExit
+	IFNE	StSum
+	JSR	StSumRegs		; (test builds) the applied state's sum, at its frame
+	ENDC
+	IFNE	StRound
+	TST.B	StRoundGo
+	BEQ.S	StRgNo
+	SF	StRoundGo		; (test builds) saved again before the first frame (Salir, StTestVisit)
+	ST	StRoundGo2
+	ST	StGo
+	JMP	Salir
+	ENDC
+	ENDC
+StRgNo:
+	ENDC
 
 
 EsContinue:
@@ -1038,7 +1170,11 @@ EsContinue:
 
 ; ----------------------------------
 
+	IFNE	AHI		; the OS's pending EXTER and SOFTINT kept: the AHI driver's request must survive the freeze (a held line re-raises on real Paula; WinUAE's Toccata raises once)
+	MOVE.W	#$7FFF-AHI_KEEPRQ,$DFF09C
+	ELSE
 	MOVE.W	#$7FFF,$DFF09C
+	ENDC
 	NOP
 	NOP
 	NOP
@@ -1119,6 +1255,25 @@ BUC:
 	BEQ.S	BUC
 	ENDC
 	SF	vBlankOccurred
+	IFNE	AHI
+	TST.B	AhiPlay
+	BEQ.S	.nah
+	MOVEM.L	D0-D1/A0-A1,-(SP)	; (the emulator's registers are live here)
+	JSR	SaPoll			; AHI: the OS window's work (start, watchdog), after the frame wait
+	MOVEM.L	(SP)+,D0-D1/A0-A1
+	IFNE	AHI_SLIP
+	IFNE	AutoExit
+	CMP.L	#AHI_SLIP,AutoFrames
+	BNE.S	.sl1
+	MOVE.W	#$2000,$DFF09A		; (test) EXTER off for 3 frames from here
+.sl1:	CMP.L	#AHI_SLIP+3,AutoFrames
+	BNE.S	.sl2
+	MOVE.W	#$A000,$DFF09A
+.sl2:
+	ENDC
+	ENDC
+.nah:
+	ENDC
 	IFNE	DbgRows
 	JSR	DbgFrame
 	ENDC
@@ -1287,6 +1442,14 @@ BUC:
 	ENDC
 
 	ADDQ.L	#1,FPS_Count
+	IFEQ	StOff
+	ADDQ.L	#1,StFrame
+	IFNE	AutoExit
+	IFNE	StTest
+	JSR	StTestFrame		; (test builds) sums, and the frames that save, refuse or fuzz
+	ENDC
+	ENDC
+	ENDC
 	IFNE	ScrRing
 	JSR	ScrRingFrame
 	ENDC
@@ -1356,6 +1519,9 @@ BUC:
 	BEQ	BUC
 	ENDC
 
+	IFEQ	StOff
+	ST	StPaused		; a frame boundary: the menu may save this machine
+	ENDC
 	JMP	Salir
 
 ; ----------------------------------
@@ -1723,6 +1889,11 @@ MemCheckInit:			; fill guards and the unused stack with GuardFill
 GuardFill=$DEADBEEF
 
 AutoWriteResult:
+	IFEQ	StOff
+	IFNE	StTest
+	JSR	StAutoWrite		; (test builds) PROGDIR:AmiPCE.st and .sums
+	ENDC
+	ENDC
 	IFNE	AutoMenu
 	MOVE.L	AutoMenuBuf,D0
 	BEQ.S	.nomb
@@ -1839,6 +2010,9 @@ AutoWriteResult:
 	IFNE	SndStat
 	JSR	MixStatFill
 	ENDC
+	IFNE	AHI
+	JSR	AhiStatFill
+	ENDC
 	IFNE	DbgRows
 	JSR	DbgAutoFill
 	ENDC
@@ -1880,6 +2054,12 @@ AutoWriteResult:
 	MOVE.L	D4,D1
 	MOVE.L	#MixStatTxt,D2
 	MOVE.L	#MixStatEnd-MixStatTxt,D3
+	JSR	-48(A6)			; Write
+	ENDC
+	IFNE	AHI
+	MOVE.L	D4,D1
+	MOVE.L	#AhiStTxt,D2
+	MOVE.L	#AhiStEnd-AhiStTxt,D3
 	JSR	-48(A6)			; Write
 	ENDC
 	IFNE	DbgRows
@@ -3004,9 +3184,30 @@ CongelaAMIGA:
 	LEA	$DFF000,A6
 	MOVE.W	#$7FFF,D7
 	MOVE.W	$1C(A6),Intena
+	IFNE	AHI&AHI_KEEPL6
+	TST.B	AhiOn
+	BEQ.S	.l6off
+	MOVE.W	#$1FFF,$9A(A6)	; AHI is open and its driver's DMA runs: INTEN and EXTER stay, the driver's interrupt is never held off
+	BRA.S	.l6kept
+.l6off:	MOVE.W	D7,$9A(A6)
+.l6kept:
+	ELSE
 	MOVE.W	D7,$9A(A6)
+	ENDC
+	IFNE	AHI&AHI_GAPLOG
+	MOVE.L	D0,-(SP)
+	JSR	AhiTod
+	MOVE.W	D0,AhiGapT
+	SUB.W	AhiGapO,D0
+	MOVE.W	D0,AhiGapO
+	MOVE.L	(SP)+,D0
+	ENDC
 	MOVE.W	$1E(A6),Intreq
+	IFNE	AHI		; the OS's pending EXTER and SOFTINT kept: the AHI driver's request must survive the freeze (a held line re-raises on real Paula; WinUAE's Toccata raises once)
+	MOVE.W	#$7FFF-AHI_KEEPRQ,$9C(A6)
+	ELSE
 	MOVE.W	D7,$9C(A6)
+	ENDC
 	MOVE.W	$02(A6),DMACon
 	BTST	#6,DMACon+1
 	BEQ.S	NoBliOn
@@ -3084,6 +3285,20 @@ Salir:
 	MOVE.L	PILA,SP
 
 	IFNE	AutoExit
+	IFEQ	StOff
+	IFNE	StVisit
+	TST.B	StGo
+	BEQ.S	.stNo
+	SF	StGo
+	BSR	DescongelaAMIGA		; (test builds) the OS back, as the menu
+	IFEQ	NO_RTG
+	JSR	RtgPlayClose
+	ENDC
+	JSR	StTestVisit		; save, refuse or fuzz; D7 = -1 Continue, 1 Power ON
+	JMP	EmulatorStart
+.stNo:
+	ENDC
+	ENDC
 	IFNE	AutoMenu
 	TST.B	AutoMenuGo
 	BEQ.S	.salirReal
@@ -3162,7 +3377,11 @@ DescongelaAMIGA:
 	MOVE.W	D7,$096(A6)
 	OR.W	D6,Intena
 	OR.W	D6,Intreq
+	IFNE	AHI		; the OS's pending EXTER and SOFTINT kept: the AHI driver's request must survive the freeze (a held line re-raises on real Paula; WinUAE's Toccata raises once)
+	MOVE.W	#$7FFF-AHI_KEEPRQ,$09C(A6)
+	ELSE
 	MOVE.W	D7,$09C(A6)
+	ENDC
 	NOP
 ;;	-=-=-=-==-=-=-=-=-=-=-
 	IFEQ	NO_NTSCRATE
@@ -3202,7 +3421,11 @@ EspIntV1:NOP
 	BTST	#$05,$01F(A6)
 	BEQ.S	EspIntV1
 	NOP
+	IFNE	AHI		; the OS's pending EXTER and SOFTINT kept: the AHI driver's request must survive the freeze (a held line re-raises on real Paula; WinUAE's Toccata raises once)
+	MOVE.W	#$7FFF-AHI_KEEPRQ,$09C(A6)
+	ELSE
 	MOVE.W	D7,$09C(A6)
+	ENDC
 	NOP
 ;;	-=-=-=-==-=-=-=-=-=-=-
 	MOVE.W	DMACon,$096(A6)
@@ -3215,6 +3438,9 @@ EspIntV1:NOP
 	NOP
 	NOP
 ;;	-=-=-=-==-=-=-=-=-=-=-
+	IFNE	AHI
+	JSR	AhiRunClose		; OS alive: AHI's audio and ahi.device closed
+	ENDC
 	RTS
 ; ------------------------------------------------ ;
 ; ------------------------------------------------ ;
@@ -3239,6 +3465,12 @@ Inter:
 	beq.s	noVBlankInter
 
 	ADDQ.L	#1,vTimerVBlanks
+	IFNE	AHI
+	TST.B	AhiPlay			; AHI: this handler ends with a bare RTE, so a task switch that an OS
+	BEQ.S	.nsw			; interrupt asked for inside it (the HDMI worker woken by its DMA) would wait
+	MOVE.W	#$8004,$DFF09C		; for the next one. SOFTINT runs after it, and exec's exit dispatches.
+.nsw:
+	ENDC
 
 	MOVEM.L	D0-D7/A0-A6,-(SP)
 	IFNE	DbgRows
@@ -5560,6 +5792,16 @@ GameCart2End:
 	ENDC
 	IFEQ	MixOff
 	INCLUDE	"PSGMix.asm"	; own sections
+	ENDC
+	IFNE	AHI
+	INCLUDE	"ahi/sndahi.s"	; the ahi-framework module, own sections (src/ahi/SOURCE.txt)
+	INCLUDE	"ahi/sndmode.s"
+	INCLUDE	"ahi/sndthaw.s"
+	INCLUDE	"AHI.asm"	; own sections
+	ENDC
+
+	IFEQ	StOff
+	INCLUDE	"States.asm"	; save states: own sections
 	ENDC
 
 	IFNE	ProfOn

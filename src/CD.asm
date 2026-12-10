@@ -59,13 +59,17 @@ TRK_PRE=16			; PREGAP, POSTGAP (sectors)
 TRK_POST=20
 TRK_IDX0=24			; INDEX 00 / 01 in the file (sectors; -1 none)
 TRK_IDX1=28
-TRK_ARAM=32			; CD audio in RAM: CD_ASEC bytes a sector, L and R words at 22050 Hz (0 = silent)
+TRK_ARAM=32			; CD audio in RAM: CD_ASEC bytes a sector, L and R words at 22050 Hz, 44.1 kHz in the RTG AHI program (0 = silent)
 TRK_FOFF=36			; INDEX 01's byte offset in the file (a file may mix 2048-byte data and 2352-byte audio)
 TRK_SIZE=40
+	IFNE	AhiCd44
+CD_ASEC=588*4			; the RTG AHI program: all 588 pairs a sector, as on the disc (AuCap averages two for Paula)
+	ELSE
 CD_ASEC=294*4			; 588 pairs a sector at 44.1 kHz, kept as 294 (each two averaged)
+	ENDC
 CD_BIGSECS=256			; sectors a Read for the audio (602 KB)
 CD_NOMMAX=40			; the Cartridge line's text, most (with its 0)
-CD_CAPMAX=1100			; samples captured a PCE frame, most (CD audio about 368, ADPCM up to 534)
+CD_CAPMAX=1100			; samples captured a PCE frame, most (CD audio about 368, 735 in the RTG AHI program; ADPCM up to 534)
 CD_MAXTRK=99
 CD_MAXFILE=99
 
@@ -1739,8 +1743,16 @@ AuTick:
 ; emulation: positions, lengths and IRQs are as in stage (a).
 
 ; Every other 44.1 kHz tick: the sample at the play position, or silence. Uses D0-D2/A0.
-AuCap:	NOT.B	AuPar
+; The RTG AHI program keeps the disc's 44.1 kHz (AhiCd44): while AHI plays every tick takes its
+; own sample; on Paula every other tick takes the pair averaged, the same value as the 22050 Hz store.
+AuCap:
+	IFNE	AhiCd44
+	TST.B	AhiPlay
+	BNE.S	.all
+	ENDC
+	NOT.B	AuPar
 	BNE	.x
+.all:
 	MOVEQ	#0,D1
 	TST.L	AuSeek
 	BNE.S	.put
@@ -1762,9 +1774,34 @@ AuCap:	NOT.B	AuPar
 	ADD.L	D0,D2
 	MOVEQ	#0,D0
 	MOVE.W	AuSmp,D0
+	IFNE	AhiCd44
+	MOVE.L	D2,A0
+	TST.B	AhiPlay
+	BNE.S	.one
+	LSR.W	#1,D0			; Paula: pair k, its two samples averaged as the 22050 Hz store did
+	LEA	(A0,D0.L*8),A0
+	MOVE.W	(A0),D1
+	EXT.L	D1
+	MOVE.W	4(A0),D2
+	EXT.L	D2
+	ADD.L	D2,D1
+	ASR.L	#1,D1			; L
+	MOVE.W	2(A0),D2
+	EXT.L	D2
+	MOVE.W	6(A0),D0
+	EXT.L	D0
+	ADD.L	D0,D2
+	ASR.L	#1,D2			; R
+	SWAP	D1
+	MOVE.W	D2,D1
+	BRA.S	.got
+.one:	MOVE.L	(A0,D0.L*4),D1		; AHI: the tick's own sample
+.got:
+	ELSE
 	LSR.W	#1,D0
 	MOVE.L	D2,A0
 	MOVE.L	(A0,D0.L*4),D1
+	ENDC
 	IFNE	CdDbg
 	TST.L	D1
 	BEQ.S	.put
@@ -2302,6 +2339,18 @@ CdLoadAll:
 	MOVEM.L	(SP)+,D3		; (flags kept)
 	BNE	.rclose
 	MOVE.L	CdLBuf,A0
+	IFNE	AhiCd44
+	MULU.L	#588,D3			; every pair, little- to big-endian
+	SUBQ.L	#1,D3
+.cv:	MOVE.W	(A0)+,D0
+	ROL.W	#8,D0
+	MOVE.W	D0,(A5)+
+	MOVE.W	(A0)+,D0
+	ROL.W	#8,D0
+	MOVE.W	D0,(A5)+
+	SUBQ.L	#1,D3
+	BPL.S	.cv
+	ELSE
 	MULU.L	#294,D3
 	SUBQ.L	#1,D3
 .cv:	MOVE.W	(A0)+,D0		; L, R, L, R little-endian -> (L+L)/2, (R+R)/2
@@ -2324,6 +2373,7 @@ CdLoadAll:
 	MOVE.W	D1,(A5)+
 	SUBQ.L	#1,D3
 	BPL.S	.cv
+	ENDC
 	TST.L	D6
 	BNE.S	.ard
 	BRA	.tnext

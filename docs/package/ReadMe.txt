@@ -39,6 +39,8 @@ Contents
   mode of at least 640x212 (640x480 is best). 960x540 is the first
   choice for play, because it is an exact 2x on a 1080p display.
 - Optional: xpkmaster.library, to load XPK-packed cartridge files.
+- Optional, for the RTG AHI program: AHI 4.x or later (ahi.device)
+  with a driver, such as Emu68's HDMI audio driver on a PiStorm.
 - While a game runs the program has the machine and the system is
   frozen. Leave with Esc, not with a reset.
 
@@ -47,6 +49,8 @@ Contents
 ---------------
 Copy the AmiPCEngine drawer to your hard disk or CF/SD card, anywhere.
 Keep the files together. "Save Prefs" writes S:AmiPC-Engine.prefs.
+The drawer has to be writable: the Saves drawer holds the games'
+backup RAM and the States drawer the save states.
 
 The Homebrew drawer inside is where the Insert requester opens. It is
 empty. Put your .pce files in it, or browse to them anywhere else.
@@ -71,6 +75,9 @@ Double-click one of the icons in the AmiPCEngine drawer:
                    double height. The line Menu = Classic in a text
                    file AmiPCEngine.config in the drawer gives the
                    menu as before.
+  RTG AHI          (3.0) the RTG program with the sound through AHI
+                   instead of Paula (see AHI below). Its icon has
+                   the ToolTypes RTG and AHIMODE=AUTO.
 
 Up to 1.4 the program was called AmiPCEngine and its RTG icon
 AmiPCEngine RTG. If you unpack 2.0 over 1.4, delete those two icons
@@ -110,6 +117,11 @@ ToolTypes (in the icon's Information window):
              CD games: the CD music's level in the sound mix, as a
              percentage of the disc's own level, 0 to 400. The
              default is 200. Loud tracks may clip at 200 or more.
+  AHIMODE=AUTO|<mode ID>|OFF
+             RTG AHI program only: the AHI mode the sound plays on.
+             AUTO (the default) is AHI Prefs' default mode;
+             AHIMODE=$001F0012 the mode with that ID (hex); OFF
+             plays on Paula, as the other programs.
   PLAINNTSC  on a PAL Amiga, the NTSC screen is the chipset's own
              NTSC frame, as in 2.1: games run 0.9% slow. Without it
              (the default) the program sets up a 262-line frame at
@@ -163,6 +175,20 @@ at 59.90 Hz, close to the PC Engine's 59.83 Hz. (The chipset's own
 NTSC frame on a PAL Amiga is 59.28 Hz, and up to 2.1 games ran 0.9%
 slow.) An NTSC Amiga uses its own NTSC frame, which is already right.
 
+AHI (the RTG AHI program, 3.0): while a game runs on the RTG
+display, HuCards, CD and Arcade Card games play their sound through
+AHI instead of Paula. On a PiStorm A1200 with Emu68's HDMI audio
+driver as AHI's default mode, the sound comes out of the HDMI with
+the picture. All six channels are mixed in stereo at 48 kHz, each
+with its own balance, and CD music at the disc's 44.1 kHz. Tone >
+Warm works over HDMI too: the program makes the A1200 filter's kind
+of treble cut in the mix. The AGA display, AHIMODE=OFF, a missing
+ahi.device or a mode that won't open play on Paula; the menu's
+screen title says which ("Sound: AHI: <mode name>", or "Sound:
+Paula" and why). The program needs about 1.5 to 2.5% more of a
+PiStorm A1200's frame than the RTG program, and twice the RAM for a
+CD game's music.
+
 The AGA picture is 336 pixels wide, so wide games such as R-Type fit,
 and 232 lines high: the bottom 8 lines of a 240-line game are cut. RTG
 shows all of them.
@@ -211,6 +237,8 @@ Colours menu   how the PC Engine's colours are shown on the display
                                  are RTG Console and AGA Straight RGB.
 Project menu   About, Help Page, Save Prefs, Quit (right mouse button).
 Cartridges     Insert Cartridge, Eject Cartridge.
+States menu    (3.0, HuCards) Save state 1-4, Load state 1-4: see
+               Save states below.
 Sound menu     how the PC Engine's six sound channels are played (see
                Sound in section 7), from the next Power ON or
                Continue.
@@ -247,6 +275,18 @@ It's written when you go back to the menu with Esc or Help, and
 only if the game changed something, so go back to the menu before
 you switch off. The emulator's drawer has to be writable. Delete a
 game's file to start it from scratch.
+
+Save states (HuCards): the States menu's Save state 1-4 keeps the
+game as it was when you left it with Esc, the whole machine and its
+backup RAM, in the States drawer next to the program, named after
+the ROM (<game>.st1 to .st4). Play first: Power ON, then Esc. Load
+state lists only the slots that hold a file; the state then waits in
+the menu, and Continue starts it (Power ON, Insert or Eject drop it).
+A state made for another game, a damaged file or one from a newer
+version is refused with a message, and nothing changes. A load also
+puts the game's backup RAM back as it was in the state; before that
+is first written to the Saves drawer, the old save file is kept as
+<game>.bup.old. CD games have no save states yet.
 
 
 5. Controllers and keys
@@ -409,6 +449,11 @@ Sound
   * DDA samples are played a frame or two late. On a PAL screen they
     play about 1/6 low, like the game. Below full speed they are
     stretched (up to 1.5x), and then break up.
+  RTG AHI program: HuCards are mixed in software too, as CD games
+  are, and played through AHI in stereo with each channel's own
+  balance and the LFO's full range; in a test set they were within 1
+  dB of the Mesen emulator. In this program the mix plays the LFO for
+  CD games as well, so the LFO limit above is for the other programs.
 
 Known faults
   * Parodius Da!: after PLAY SELECT the ship is picked with button I,
@@ -442,7 +487,7 @@ Known faults
          2.0 on 12 November, 2.1 on 14 November, 2.2 on 16
          November, 2.3 on 18 November, 2.4 on 21 November, 2.5
          on 23 November, 2.5.1 on 26 November, 2.6 on 28
-         November and 2.7 on 3 December.
+         November, 2.7 on 3 December and 3.0 on 10 December.
 
 In short, the changes from v0.5: the HuC6280 timer, the right CPU
 speed, many game fixes, a new sound engine, an RTG screen and a faster
@@ -456,7 +501,7 @@ replaced the latter in 2020 and stays on Aminet as it is.
 9. Credits
 ----------
   AmiPC-Engine           Juan Antonio Gomez Galvez (GUS Entertainment)
-  Versions 1.0 to 2.7    z00p
+  Versions 1.0 to 3.0    z00p
   Web and menu graphics  Multivac
   CD32 pad reading       Afrotechmods / FAmiga
   With thanks to         Zener and Sandman, and reassembler for his
@@ -473,7 +518,7 @@ PC Engine is a trademark of NEC and Hudson Soft, and TurboGrafx-16 of
 NEC. This program is not affiliated with or endorsed by them.
 
 AmiPCEngine is freeware by Juan Antonio Gomez Galvez (GUS
-Entertainment). Versions 1.0 to 2.7, by z00p, are community updates
+Entertainment). Versions 1.0 to 3.0, by z00p, are community updates
 made and published with his permission.
 
 Please report a game that misbehaves with its name, whether you used

@@ -27,6 +27,18 @@ what he started: all 6 sound channels with DDA samples, every sprite palette
 on an RTG screen, and full speed on an A1200 with a PiStorm. His
 v0.3 stays on Aminet as it is.
 
+New in 3.0
+----------
+RTG AHI, a new program: on the RTG display the sound plays through
+AHI instead of Paula, HuCards and CD games alike, so on a PiStorm
+A1200 it comes out of the HDMI with the picture. HuCards get all six
+channels in stereo at 48 kHz with each channel's balance and the full
+LFO range (within 1 dB of the Mesen emulator in our tests); CD music
+plays at the disc's 44.1 kHz; Tone > Warm works over HDMI. AHIMODE=
+picks the AHI mode, AHIMODE=OFF plays on Paula. Save states for
+HuCards: a States menu with four slots per game, kept in a States
+drawer. The AGA and RTG programs sound as in 2.7. See CHANGES.txt.
+
 New in 2.7
 ----------
 A Colours menu, kept separately for RTG and AGA: Console (mixed the
@@ -158,6 +170,8 @@ Requirements
   with a PiStorm, a fast 68060 or similar. Tested on a PiStorm A1200.
 - RTG icon: Picasso96 and a 16-bit screen mode. Without them it falls
   back to the AGA screen.
+- RTG AHI icon: as RTG, and AHI 4.x or later with a driver (Emu68's
+  HDMI audio on a PiStorm, for example). Without AHI it plays on Paula.
 - Without AGA (an A500 or A2000 with a PiStorm, for example): RTG only,
   Picasso96 and a 16-bit screen mode.
 
@@ -176,15 +190,17 @@ Limits
 ------
 Not all games work. A CD game's disc goes into RAM, so plenty of Fast
 RAM is needed. The Arcade Card is in beta. Not supported: SuperGrafx.
-Sound: 6 PSG channels on the Amiga's 4, the
-loudest four at each frame. Tested by us on an A1200 with a PiStorm
-(RTG and AGA) and in WinUAE. Not tested on a real 68060 card or ECS.
+Sound: 6 PSG channels on the Amiga's 4, the loudest three and a mix
+of the rest (the RTG AHI program: all six in stereo through AHI).
+Save states: HuCards only. Tested by us on an A1200 with a PiStorm
+(RTG, RTG AHI over HDMI, and AGA) and in WinUAE. Not tested on a real
+68060 card, ECS, or AHI drivers other than Emu68's HDMI.
 The full list is in ReadMe.txt.
 
 Credits
 -------
 AmiPC-Engine by Juan Antonio Gomez Galvez (GUS Entertainment). Versions
-1.0 to 2.7 by z00p. Web and menu graphics: Multivac. CD32 pad reading:
+1.0 to 3.0 by z00p. Web and menu graphics: Multivac. CD32 pad reading:
 Afrotechmods / FAmiga. Thanks to Zener
 and Sandman, and to reassembler for his guidance and direction.
 

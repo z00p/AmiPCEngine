@@ -1,0 +1,3 @@
+ahi-framework (asm/) commit 2643b49, copied byte for byte: sndahi.s, sndmode.s, sndthaw.s.
+src/SndOut.asm is that repo's asm/sndout.s (identical). Fix bugs there first, then copy.
+Licence: MIT, in LICENSE here (the files say "../LICENSE", their place in ahi-framework).
