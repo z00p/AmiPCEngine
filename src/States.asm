@@ -1,5 +1,7 @@
 ; =====================================================================
-; Save states, stage 1: HuCards, from the menu (NO_STATES=0).
+; Save states, stage 1: HuCards, from the menu (NO_STATES=0). Stage 2: CD
+; games (CD unit, CD / Super / ADPCM RAM) and the Arcade Card (its ports, and
+; its 2 MB PackBits-packed).
 ;
 ; A state is the machine at a frame boundary: the end of the main loop,
 ; where Esc leaves it with the CPU registers in Debug (Main.asm:Salir).
@@ -26,8 +28,12 @@ ST_VER=1		; format version: older builds refuse a higher one
 ST_HEAD=34		; header bytes before the name
 ST_NAMEMAX=64
 ST_BUFMAX=128*1024	; a HuCard state: about 92 KB, Populous's 125 KB
+ST_BUFCD=512*1024	; a CD game's: the HuCard pieces + CD, Super and ADPCM RAM (about 420 KB)
+ST_BUFARC=ST_BUFCD+$200000+$200000/64	; + the Arcade Card's 2 MB, PackBits' worst case
 ST_FILEMAX=4*1024*1024	; bigger: not one of ours
-ST_NCHUNK=11
+ST_NCHUNK=17
+ST_IDXCDU=11		; StChunks / StPtrs: the CD and Arcade Card chunks
+ST_IDXARCR=16
 StRenTries=5		; StPutSlot: renames of the .tmp tried before the direct write
 ST_MENU=2		; the States menu's number in the strip (after Project, Cartridges)
 STSUMMAX=8192		; (StSum test builds) frames with a sum
@@ -63,7 +69,7 @@ StBuild:
 	MOVE.L	StFrame,(A1)+
 	MOVE.L	StGameCrc,(A1)+
 	MOVE.L	StGameSize,(A1)+
-	CLR.L	(A1)+			; System Card: none
+	MOVE.L	StSysCrc,(A1)+		; System Card (CD games), else 0
 	MOVE.L	#BUILDNUM,(A1)+
 	MOVEQ	#0,D0
 	MOVE.W	StStemLen,D0
@@ -216,6 +222,67 @@ StBuild:
 	MOVE.L	#32*1024,D1
 	BSR	StBlock
 .npop:
+	IFEQ	NO_CD
+	BSR	StFlags
+	BTST	#0,D0			; STF_CD
+	BEQ	.ncd
+; CDU: ScBufPtr as base.W (0 none, 1 CdMem, 2 CdZeros, 3 ScResp), 0.W, offset.L; the
+; CdSt0..CdSt1 block with its host pointers (ScBufPtr, AuTRam) zeroed
+	MOVE.L	#'CDU ',D0
+	MOVE.L	#8+CdSt1-CdSt0,D1
+	BSR	StHead
+	BSR	StBufBase
+	MOVE.W	D0,(A1)+
+	CLR.W	(A1)+
+	MOVE.L	D1,(A1)+
+	MOVE.L	A1,A2
+	LEA	CdSt0,A0
+	MOVE.L	#CdSt1-CdSt0,D1
+	BSR	StPut
+	CLR.L	ScBufPtr-CdSt0(A2)
+	IFEQ	CdSndOff
+	MOVE.L	#-1,AuTFirst-CdSt0(A2)	; derived: as the load sets them (looked up again,
+	CLR.L	AuTLast-CdSt0(A2)	; capture buffers empty at a frame's end)
+	CLR.L	AuTRam-CdSt0(A2)
+	CLR.W	AuCapN-CdSt0(A2)
+	CLR.W	AdCapN-CdSt0(A2)
+	ENDC
+	MOVE.L	#'CDRM',D0
+	LEA	CdRam,A0
+	MOVE.L	#64*1024,D1
+	BSR	StBlock
+	MOVE.L	#'SCRM',D0
+	LEA	CdSRam,A0
+	MOVE.L	#192*1024,D1
+	BSR	StBlock
+	MOVE.L	#'ADRM',D0
+	LEA	AdRam,A0
+	MOVE.L	#64*1024,D1
+	BSR	StBlock
+	IFEQ	NO_ARCADE
+	BSR	StFlags
+	BTST	#1,D0			; STF_ARC
+	BEQ.S	.ncd
+	MOVE.L	#'ARCP',D0		; ArcVal.L, ArcPorts (4 x 16), ArcLatch (2): one block
+	LEA	ArcVal,A0
+	MOVEQ	#4+4*16+2,D1
+	BSR	StBlock
+	MOVE.L	#'ARCR',(A1)+		; the 2 MB, PackBits (flags bit 0); its length set after
+	MOVE.L	A1,A2
+	CLR.L	(A1)+
+	MOVE.W	#1,(A1)+
+	MOVE.W	#1,(A1)+
+	MOVE.L	ArcRam,A0
+	MOVE.L	#ARC_SIZE,D1
+	BSR	StPack
+	MOVE.L	A1,D0
+	SUB.L	A2,D0
+	SUBQ.L	#8,D0
+	MOVE.L	D0,(A2)
+	BSR	StEven
+	ENDC
+.ncd:
+	ENDC
 	MOVE.L	#'END ',(A1)+
 	MOVE.L	#4,(A1)+
 	MOVE.W	#1,(A1)+
@@ -270,13 +337,177 @@ StFlags:
 	CMP.L	#'LOUS',$80+$1F2A(A0)
 	BNE.S	.np
 	ADDQ.L	#STF_POP,D0
-.np:	MOVE.L	(SP)+,A0
+.np:
+	IFEQ	NO_CD
+	TST.B	CdOn			; a disc: the CD pieces; the Arcade Card when its RAM came with it
+	BEQ.S	.nc
+	ADDQ.L	#STF_CD,D0
+	IFEQ	NO_ARCADE
+	TST.L	ArcRam
+	BEQ.S	.nc
+	ADDQ.L	#STF_ARC,D0
+	ENDC
+.nc:
+	ENDC
+	MOVE.L	(SP)+,A0
 	RTS
+
+; StBufNeed: D0 = the state buffer the inserted game needs.
+StBufNeed:
+	MOVE.L	#ST_BUFMAX,D0
+	IFEQ	NO_CD
+	TST.B	CdOn
+	BEQ.S	.x
+	MOVE.L	#ST_BUFCD,D0
+	IFEQ	NO_ARCADE
+	TST.L	ArcRam
+	BEQ.S	.x
+	MOVE.L	#ST_BUFARC,D0
+	ENDC
+	ENDC
+.x:	RTS
+
+	IFEQ	NO_CD
+; StBufBase: ScBufPtr as D0 = its base (0 none, 1 CdMem, 2 CdZeros, 3 ScResp) and
+; D1 = the offset in it (the end itself allowed: the buffer used up).
+StBufBase:
+	MOVE.L	ScBufPtr,D1
+	MOVEQ	#0,D0
+	TST.L	D1
+	BEQ.S	.x
+	MOVEQ	#3,D0
+	SUB.L	#ScResp,D1
+	CMP.L	#16,D1
+	BLS.S	.x
+	ADD.L	#ScResp,D1
+	MOVEQ	#2,D0
+	SUB.L	#CdZeros,D1
+	CMP.L	#2048+16,D1
+	BLS.S	.x
+	ADD.L	#CdZeros,D1
+	MOVEQ	#1,D0
+	SUB.L	CdMem,D1
+	CMP.L	CdMemSize,D1
+	BLS.S	.x
+	MOVEQ	#0,D0			; none of them (a fault): the load refuses it
+	MOVEQ	#-1,D1
+.x:	RTS
+	ENDC
+
+	IFEQ	NO_CD|NO_ARCADE
+; StPack: A0 = data, D1.L = its bytes -> PackBits at (A1)+ (a run of 3 to 128 equal
+; bytes: 1-n and the byte; else 1 to 128 literal bytes: n-1 and the bytes).
+StPack:
+	MOVEM.L	D0-D4/A0/A2-A3,-(SP)
+	LEA	(A0,D1.L),A2		; the end
+.next:	MOVE.L	A2,D3
+	SUB.L	A0,D3			; bytes left
+	BEQ.S	.done
+	CMP.L	#128,D3
+	BLS.S	.c1
+	MOVE.L	#128,D3
+.c1:	MOVE.B	(A0),D0			; a run of the first byte?
+	MOVEQ	#1,D2
+.r:	CMP.L	D3,D2
+	BCC.S	.rx
+	CMP.B	(A0,D2.L),D0
+	BNE.S	.rx
+	ADDQ.L	#1,D2
+	BRA.S	.r
+.rx:	CMP.L	#3,D2
+	BCS.S	.lit
+	MOVEQ	#1,D4
+	SUB.L	D2,D4
+	MOVE.B	D4,(A1)+
+	MOVE.B	D0,(A1)+
+	ADD.L	D2,A0
+	BRA.S	.next
+.lit:	MOVEQ	#1,D2			; literals up to the next run of 3
+.l:	CMP.L	D3,D2
+	BCC.S	.lx
+	LEA	(A0,D2.L),A3
+	MOVE.L	A2,D4
+	SUB.L	A3,D4
+	CMP.L	#3,D4
+	BCS.S	.ln
+	MOVE.B	(A3),D0
+	CMP.B	1(A3),D0
+	BNE.S	.ln
+	CMP.B	2(A3),D0
+	BEQ.S	.lx
+.ln:	ADDQ.L	#1,D2
+	BRA.S	.l
+.lx:	MOVE.B	D2,D4
+	SUBQ.B	#1,D4
+	MOVE.B	D4,(A1)+
+	SUBQ.W	#1,D2
+.lc:	MOVE.B	(A0)+,(A1)+
+	DBF	D2,.lc
+	BRA.S	.next
+.done:	MOVEM.L	(SP)+,D0-D4/A0/A2-A3
+	RTS
+
+; StUnpack: A0 = PackBits data, D1.L = its bytes, A1 = the output (0: count only),
+; D3.L = the bytes it must make. Z set: exactly D3 made from all of the input; never
+; writes past D3 bytes. Registers kept.
+StUnpack:
+	MOVEM.L	D0-D4/A0-A2,-(SP)
+	LEA	(A0,D1.L),A2
+	MOVEQ	#0,D4			; bytes made
+.n:	CMP.L	A2,A0
+	BCC.S	.end
+	MOVE.B	(A0)+,D0
+	EXT.W	D0
+	EXT.L	D0
+	BMI.S	.run
+	ADDQ.L	#1,D0			; n-1: n literal bytes
+	MOVE.L	A2,D2
+	SUB.L	A0,D2
+	CMP.L	D0,D2
+	BCS.S	.bad
+	MOVE.L	D4,D2
+	ADD.L	D0,D2
+	CMP.L	D3,D2
+	BHI.S	.bad
+	MOVE.L	D2,D4
+	MOVE.L	A1,D2
+	BEQ.S	.skl
+	SUBQ.W	#1,D0
+.lc:	MOVE.B	(A0)+,(A1)+
+	DBF	D0,.lc
+	BRA.S	.n
+.skl:	ADD.L	D0,A0
+	BRA.S	.n
+.run:	CMP.L	#-128,D0		; no-op
+	BEQ.S	.n
+	NEG.L	D0
+	ADDQ.L	#1,D0			; 1-n: n copies of the next byte
+	CMP.L	A2,A0
+	BCC.S	.bad
+	MOVE.L	D4,D2
+	ADD.L	D0,D2
+	CMP.L	D3,D2
+	BHI.S	.bad
+	MOVE.L	D2,D4
+	MOVE.B	(A0)+,D2
+	MOVE.L	A1,D1
+	BEQ.S	.n
+	SUBQ.W	#1,D0
+.rc:	MOVE.B	D2,(A1)+
+	DBF	D0,.rc
+	BRA.S	.n
+.end:	CMP.L	D3,D4
+	MOVEM.L	(SP)+,D0-D4/A0-A2
+	RTS
+.bad:	MOVEQ	#1,D0			; Z clear
+	MOVEM.L	(SP)+,D0-D4/A0-A2
+	RTS
+	ENDC
 
 ; StGameId: StGameCrc and StGameSize of the inserted HuCard, once an Insert.
 StGameId:
 	TST.B	StIdOk
-	BNE.S	.x
+	BNE	.x
 	MOVEM.L	D0-D3/A0-A1,-(SP)
 	MOVE.L	DirCart,A0
 	LEA	$80(A0),A0
@@ -287,6 +518,32 @@ StGameId:
 	MOVE.L	D0,StGameSize
 	BSR	StCrc
 	MOVE.L	D0,StGameCrc
+	CLR.L	StSysCrc
+	IFEQ	NO_CD
+	TST.B	CdOn			; a disc: the card is the System Card; the game is the track
+	BEQ.S	.hu			; table (start, last sector, type of each track), CdSecs its size
+	MOVE.L	D0,StSysCrc
+	LEA	CdTrk,A0
+	LEA	StTrkId,A1
+	MOVE.W	CdTracks,D1
+	CMP.W	#CD_MAXTRK,D1
+	BLS.S	.tt
+	MOVE.W	#CD_MAXTRK,D1
+	BRA.S	.tt
+.tl:	MOVE.L	TRK_START(A0),(A1)+
+	MOVE.L	TRK_LAST(A0),(A1)+
+	MOVE.B	TRK_TYPE(A0),(A1)+
+	CLR.B	(A1)+
+	LEA	TRK_SIZE(A0),A0
+.tt:	DBF	D1,.tl
+	MOVE.L	A1,D0
+	LEA	StTrkId,A0
+	SUB.L	A0,D0
+	BSR	StCrc
+	MOVE.L	D0,StGameCrc
+	MOVE.L	CdSecs,StGameSize
+.hu:
+	ENDC
 	ST	StIdOk
 	MOVEM.L	(SP)+,D0-D3/A0-A1
 .x:	RTS
@@ -333,6 +590,7 @@ StCheck:
 	MOVEM.L	D1-D7/A0-A6,-(SP)
 	MOVE.L	A0,A5			; the file
 	MOVE.L	D0,D7			; its length
+	SF	StArcPk
 	CMP.L	#ST_HEAD+16,D7
 	BCS	.bad
 	BTST	#0,D7
@@ -360,10 +618,9 @@ StCheck:
 	MOVE.L	D6,D0
 	AND.L	#$FFFFFFE0,D0
 	BNE	.newer
-	MOVE.L	D6,D0
+	BSR	StFlags			; a disc's state for a disc, the card's for the card
+	EOR.L	D6,D0
 	AND.W	#STF_CD|STF_ARC,D0
-	BNE	.other
-	TST.L	24(A5)			; a System Card: a CD game's
 	BNE	.other
 	BSR	StGameId
 	MOVE.L	16(A5),D0
@@ -371,6 +628,9 @@ StCheck:
 	BNE	.other
 	MOVE.L	20(A5),D0
 	CMP.L	StGameSize,D0
+	BNE	.other
+	MOVE.L	24(A5),D0		; the System Card (0 for a HuCard)
+	CMP.L	StSysCrc,D0
 	BNE	.other
 	BSR	StFlags			; the card's own SF2 / Populous / BRAM flags
 	CMP.L	D0,D6
@@ -388,7 +648,7 @@ StCheck:
 	DBF	D0,.cl
 	MOVEQ	#0,D5			; chunks found, a bit each
 .walk:	CMP.L	A4,A3
-	BEQ.S	.walked
+	BEQ	.walked
 	BHI	.bad
 	LEA	12(A3),A0		; the data
 	CMP.L	A4,A0
@@ -415,11 +675,23 @@ StCheck:
 	BEQ	.bad
 	CMP.W	#1,D0
 	BHI	.newer
-	BTST	#0,11(A3)		; packed: never in a HuCard state
+	BTST	#0,11(A3)		; packed: the Arcade Card's RAM only
+	BEQ.S	.plain
+	IFEQ	NO_CD|NO_ARCADE
+	CMP.W	#ST_IDXARCR,D2
 	BNE	.bad
-	CMP.L	D3,D1
+	SUB.L	A1,A1			; a dry run: exactly the card's size from all of it
+	BSR	StUnpack
 	BNE	.bad
-	BSET	D2,D5
+	MOVE.L	D1,StArcPLen
+	ST	StArcPk
+	BRA.S	.sized
+	ELSE
+	BRA	.bad
+	ENDC
+.plain:	CMP.L	D3,D1
+	BNE	.bad
+.sized:	BSET	D2,D5
 	BNE	.bad			; twice
 	LEA	StPtrs,A1
 	MOVE.L	A0,(A1,D2.W*4)
@@ -428,7 +700,7 @@ StCheck:
 	ADDQ.L	#1,D0
 	AND.W	#$FFFE,D0
 	MOVE.L	D0,A3
-	BRA.S	.walk
+	BRA	.walk
 .walked:
 	MOVE.L	#$1FF,D0		; CPU to PSG always, SF2 and POPR with their flags
 	BTST	#2,D6
@@ -437,7 +709,13 @@ StCheck:
 .r1:	BTST	#3,D6
 	BEQ.S	.r2
 	BSET	#10,D0
-.r2:	CMP.L	D0,D5
+.r2:	BTST	#0,D6			; CD: CDU, CDRM, SCRM, ADRM
+	BEQ.S	.r3
+	OR.L	#$7800,D0
+.r3:	BTST	#1,D6			; Arcade Card: ARCP, ARCR
+	BEQ.S	.r4
+	OR.L	#$18000,D0
+.r4:	CMP.L	D0,D5
 	BNE	.bad
 	BSR	StRange
 	BNE	.bad
@@ -511,10 +789,53 @@ StRange:
 	BHI	.no
 	DBF	D0,.ws
 	MOVE.L	36(A6),D0		; SF2
-	BEQ.S	.ok
+	BEQ.S	.nsf
 	MOVE.L	D0,A0
 	CMP.W	#3,(A0)
 	BHI	.no
+.nsf:
+	IFEQ	NO_CD
+	MOVE.L	ST_IDXCDU*4(A6),D0	; CDU: the sector buffer inside its base, and what is
+	BEQ	.ok			; used as an index or a count
+	MOVE.L	D0,A0
+	LEA	8(A0),A1		; the CdSt block
+	MOVE.L	4(A0),D1		; offset
+	MOVE.L	ScBufLeft-CdSt0(A1),D2
+	MOVE.W	(A0),D0
+	BNE.S	.b1
+	TST.L	D2			; no buffer: nothing left in it
+	BNE	.no
+	BRA.S	.bok
+.b1:	MOVE.L	CdMemSize,D3
+	CMP.W	#1,D0
+	BEQ.S	.bsz
+	MOVE.L	#2048+16,D3
+	CMP.W	#2,D0
+	BEQ.S	.bsz
+	MOVEQ	#16,D3
+	CMP.W	#3,D0
+	BNE	.no
+.bsz:	CMP.L	D3,D1
+	BHI	.no
+	ADD.L	D2,D1
+	BCS	.no
+	CMP.L	D3,D1
+	BHI	.no
+.bok:	CMP.B	#16,ScCmdLen-CdSt0(A1)
+	BHI	.no
+	CMP.B	#PH_BUSY,ScPhase-CdSt0(A1)
+	BHI	.no
+	CMP.B	#AU_STOP,AuStat-CdSt0(A1)
+	BHI	.no
+	CMP.W	#588,AuSmp-CdSt0(A1)
+	BCC	.no
+	IFEQ	CdSndOff
+	CMP.W	#4095,AdOut-CdSt0(A1)
+	BHI	.no
+	CMP.W	#48,AdMag-CdSt0(A1)
+	BHI	.no
+	ENDC
+	ENDC
 .ok:	MOVEQ	#0,D0
 	RTS
 .no:	MOVEQ	#1,D0
@@ -650,6 +971,70 @@ StApply:
 	MOVE.L	#32*1024,D1
 	BSR	StPut
 .npop:
+	IFEQ	NO_CD
+	MOVE.L	ST_IDXCDU*4(A6),D0	; CDU over CdPowerOn's clean unit
+	BEQ	.ncd
+	MOVE.L	D0,A0
+	MOVE.W	(A0)+,D2		; ScBufPtr: base + offset (StRange checked both)
+	ADDQ.L	#2,A0
+	MOVE.L	(A0)+,D4
+	MOVEQ	#0,D3
+	CMP.W	#1,D2
+	BNE.S	.b2
+	MOVE.L	CdMem,D3
+.b2:	CMP.W	#2,D2
+	BNE.S	.b3
+	MOVE.L	#CdZeros,D3
+.b3:	CMP.W	#3,D2
+	BNE.S	.b4
+	MOVE.L	#ScResp,D3
+.b4:	TST.L	D3
+	BEQ.S	.b5
+	ADD.L	D4,D3
+.b5:	LEA	CdSt0,A1
+	MOVE.L	#CdSt1-CdSt0,D1
+	BSR	StPut
+	MOVE.L	D3,ScBufPtr
+	IFEQ	CdSndOff
+	MOVE.L	#-1,AuTFirst		; the audio track looked up again, as CdPowerOn
+	CLR.L	AuTLast
+	CLR.L	AuTRam
+	CLR.W	AuCapN			; the capture buffers start empty
+	CLR.W	AdCapN
+	ENDC
+	MOVE.L	(ST_IDXCDU+1)*4(A6),A0	; CDRM
+	LEA	CdRam,A1
+	MOVE.L	#64*1024,D1
+	BSR	StPut
+	MOVE.L	(ST_IDXCDU+2)*4(A6),A0	; SCRM
+	LEA	CdSRam,A1
+	MOVE.L	#192*1024,D1
+	BSR	StPut
+	MOVE.L	(ST_IDXCDU+3)*4(A6),A0	; ADRM
+	LEA	AdRam,A1
+	MOVE.L	#64*1024,D1
+	BSR	StPut
+	JSR	CdBramMap		; bank $F7 by CdBramLk
+	IFEQ	NO_ARCADE
+	MOVE.L	(ST_IDXCDU+4)*4(A6),D0	; ARCP
+	BEQ.S	.ncd
+	MOVE.L	D0,A0
+	LEA	ArcVal,A1
+	MOVEQ	#4+4*16+2,D1
+	BSR	StPut
+	MOVE.L	ST_IDXARCR*4(A6),A0	; ARCR into the card's RAM (packed or not)
+	MOVE.L	ArcRam,A1
+	MOVE.L	#ARC_SIZE,D1
+	TST.B	StArcPk
+	BEQ.S	.arp
+	MOVE.L	StArcPLen,D1
+	MOVE.L	#ARC_SIZE,D3
+	BSR	StUnpack
+	BRA.S	.ncd
+.arp:	BSR	StPut
+	ENDC
+.ncd:
+	ENDC
 	MOVEQ	#8-1,D1			; the eight MPRs, as IO_SetCardtridge
 .mpr:	MOVEQ	#0,D7
 	MOVE.B	TabMap(A3,D1.W),D7
@@ -910,7 +1295,8 @@ StSave:
 	BEQ	StMsg
 	BSR	StMkName
 	BEQ	.ret
-	MOVE.L	#ST_BUFMAX,D0
+	BSR	StBufNeed		; the HuCard's, the disc's or the Arcade Card's size
+	MOVE.L	D0,StWSize
 	MOVEQ	#1,D1			; MEMF_PUBLIC
 	MOVE.L	$4.W,A6
 	JSR	-$C6(A6)		; AllocMem
@@ -1001,7 +1387,7 @@ StWFree:
 	MOVE.L	StWBuf,D0
 	BEQ.S	.x
 	MOVE.L	D0,A1
-	MOVE.L	#ST_BUFMAX,D0
+	MOVE.L	StWSize,D0
 	MOVE.L	$4.W,A6
 	JSR	-$D2(A6)		; FreeMem
 	CLR.L	StWBuf
@@ -1138,17 +1524,12 @@ StContOn:
 
 StNop:	RTS
 
-; StCanUse: Z set when a HuCard is in; otherwise the requester that says why
-; (nothing inserted, or a CD game: stage 2) and Z clear.
+; StCanUse: Z set when a game is in (a HuCard or a disc); otherwise the requester
+; that says why and Z clear.
 StCanUse:
 	LEA	tStErNoCart,A0
 	TST.L	BucCart
 	BEQ.S	.no
-	IFEQ	NO_CD
-	LEA	tStErCd,A0
-	TST.B	CdOn
-	BNE.S	.no
-	ENDC
 	MOVEQ	#0,D0
 	RTS
 .no:	BSR	StMsg
@@ -1212,10 +1593,6 @@ StSlotMask:
 	MOVEQ	#0,D2
 	TST.L	BucCart
 	BEQ.S	.x
-	IFEQ	NO_CD
-	TST.B	CdOn			; CD games: stage 2
-	BNE.S	.x
-	ENDC
 	MOVEQ	#1,D3
 .lp:	MOVE.W	D3,StSlot
 	BSR	StMkName
@@ -1497,8 +1874,11 @@ StTestStart:
 StTestFrame:
 	MOVEM.L	D0-D7/A0-A6,-(SP)
 	IFNE	StSum
+	CMP.L	#StSumFrom,StFrame
+	BCS.S	.nsum
 	MOVE.L	SP,A0
 	BSR	StSumDo
+.nsum:
 	ENDC
 	MOVE.L	StFrame,D0
 	IFNE	StSaveAt
@@ -1935,6 +2315,16 @@ StChunks:	DC.L	'CPU ',30	; StCheck's table: tag, length; StPtrs in this order
 	DC.L	'PSG ',4+64+8+192
 	DC.L	'SF2 ',2
 	DC.L	'POPR',32*1024
+	IFEQ	NO_CD
+	DC.L	'CDU ',8+CdSt1-CdSt0	; ST_IDXCDU
+	DC.L	'CDRM',64*1024
+	DC.L	'SCRM',192*1024
+	DC.L	'ADRM',64*1024
+	IFEQ	NO_ARCADE
+	DC.L	'ARCP',4+4*16+2
+	DC.L	'ARCR',ARC_SIZE		; ST_IDXARCR (the size unpacked)
+	ENDC
+	ENDC
 	DC.L	0
 
 StMenuTab:	DC.L	StSave1,StSave2,StSave3,StSave4,StNop	; Menu.asm:PunterosMenu
@@ -1969,7 +2359,6 @@ tStErNewer:	DC.B	"State made by a newer version!",0
 tStErMem:	DC.B	" Not enough memory for state! ",0
 tStErWrite:	DC.B	"      State not written!      ",0
 tStErNoCart:	DC.B	"    Insert a HuCard first!    ",0
-tStErCd:	DC.B	"   CD games: no states yet!   ",0
 tStErPlay:	DC.B	"Play first: Power ON, then Esc",0
 StDir:		DC.B	"PROGDIR:States",0
 StDosName:	DC.B	"dos.library",0
@@ -1990,6 +2379,11 @@ StOldLen:	DC.L	0
 StLdFrame:	DC.L	0
 StGameCrc:	DC.L	0
 StGameSize:	DC.L	0
+StSysCrc:	DC.L	0		; CD games: the System Card's CRC-32 (header offset 24)
+StWSize:	DC.L	0		; StWBuf's size (StBufNeed)
+StArcPLen:	DC.L	0		; StCheck: the packed ARCR chunk's bytes (StArcPk set)
+StArcPk:	DC.B	0
+	EVEN
 StBuf:		DC.L	0
 StBufLen:	DC.L	0
 StWBuf:		DC.L	0
@@ -2079,6 +2473,10 @@ StMLogN:	DC.L	0
 
 ; =====================================================================
 	SECTION	StBss,BSS
+	IFEQ	NO_CD
+StTrkId:	DS.B	(CD_MAXTRK+1)*10	; StGameId: start, last, type of each track
+	EVEN
+	ENDC
 	CNOP	0,4
 StCrcTab:	DS.L	256
 StPtrs:		DS.L	ST_NCHUNK
@@ -2092,7 +2490,11 @@ StOldNm:	DS.B	14+ST_NAMEMAX+12
 	IFNE	AutoExit
 	IFNE	StTest
 	CNOP	0,4
-StTestBuf:	DS.B	ST_BUFMAX
+	IFEQ	NO_CD|NO_ARCADE
+StTestBuf:	DS.B	ST_BUFARC	; (test builds) a state of any game
+	ELSE
+StTestBuf:	DS.B	ST_BUFCD
+	ENDC
 	IFNE	StSum
 StSums:		DS.L	STSUMMAX
 	ENDC

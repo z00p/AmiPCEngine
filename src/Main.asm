@@ -596,6 +596,9 @@ NO_REL27=0
 	IFND	NO_REL30	; 1 = 2.7 version texts
 NO_REL30=0
 	ENDC
+	IFND	NO_REL31	; 1 = 3.0 version texts
+NO_REL31=0
+	ENDC
 	IFND	RTGCONS		; the default RTG colours, 1 = Console: through a colour matrix (less saturated, blue weaker, 2.7); 0 = straight RGB levels (2.6)
 RTGCONS=1
 	ENDC
@@ -770,6 +773,9 @@ StOff=NO_STATES|NO_MENU2|NO_BRAMSAVE|NO_TIMER|NO_VDCDMA|NO_VBLUNIT|NO_BLKFIX|NO_
 	IFND	StSum		; AutoExit test builds (EMBED): a sum of the state each frame -> PROGDIR:AmiPCE.sums
 StSum=0
 	ENDC
+	IFND	StSumFrom	; with StSum: frames before this one get no sum (a CD state is 420 KB a frame)
+StSumFrom=0
+	ENDC
 	IFND	StSaveAt	; AutoExit test builds: the state at this frame -> PROGDIR:st_<frame>.pcs (OS alive, then Continue)
 StSaveAt=0
 	ENDC
@@ -938,7 +944,11 @@ NF_Menu:
 	IFEQ	NO_REL26
 	IFEQ	NO_REL27
 	IFEQ	NO_REL30
+	IFEQ	NO_REL31
+	DC.B	"$VER:AmiPC-Engine Emulator v3.1 (12.12.26)",0,0
+	ELSE
 	DC.B	"$VER:AmiPC-Engine Emulator v3.0 (10.12.26)",0,0
+	ENDC
 	ELSE
 	DC.B	"$VER:AmiPC-Engine Emulator v2.7 (3.12.26)",0,0
 	ENDC
@@ -1568,8 +1578,8 @@ LateStart:
 	MOVE.B	KeyX(A3),D1
 	OR.B	D1,JoyX(A3)
 	IFNE	AutoPress
-	MOVE.B	AutoPressCur,D1
-	OR.B	D1,JoyX(A3)
+	MOVE.B	AutoPressCur,JoyX(A3)	; the schedule alone: no host pad or keys in a test run
+	JSR	AutoQuiet
 	IFNE	SixTest
 	JSR	AutoSix
 	ENDC
@@ -2116,6 +2126,15 @@ AutoSix:	MOVE.L	D1,-(SP)		; player 1 a six-button pad, its III-VI from the sched
 	RTS
 AutoPress6:	DC.W	0
 	ENDC
+AutoQuiet:				; test builds: player 2 and the six-button pages read as an idle pad,
+	IFEQ	NO_TAP			; so host input cannot change a run (run-to-run checks, 10 Dec 2026)
+	SF	TapJoy2
+	ENDC
+	IFEQ	NO_SIX
+	MOVE.B	#$0F,Joy6
+	MOVE.B	#$0F,TapJoy6
+	ENDC
+	RTS
 AutoPressCur:	DC.B	0		; bits for the current PCE frame
 	EVEN
 	ENDC
@@ -3782,8 +3801,8 @@ RtgVblMix:
 	JSR	AutoPressBits		; the next unit's bits, sampled here as the real pad is
 	MOVE.B	D1,AutoPressCur
 	ENDC
-	MOVE.B	AutoPressCur,D1		; scheduled pad bits, latched at the start of the PCE frame
-	OR.B	D1,JoyX(A3)
+	MOVE.B	AutoPressCur,JoyX(A3)	; scheduled pad bits, latched at the start of the PCE frame;
+	JSR	AutoQuiet		; the real pad and keys are read but not used (Esc and Help still quit)
 	IFNE	SixTest
 	JSR	AutoSix
 	ENDC

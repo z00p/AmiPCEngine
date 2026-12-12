@@ -4,6 +4,19 @@ AmiPCEngine is built from the sources of AmiPC-Engine v0.5 (June 1st,
 2021) by Juan Antonio Gomez Galvez. This file lists what changed for the
 user, grouped. His v0.3 preview (Aminet, 2020) had fewer features still.
 
+## New in 3.1
+
+- Save states for CD games and Arcade Card games, in all three
+  programs: the same States menu and four slots as for HuCards,
+  named after the .cue. A CD state holds the CD unit (the drive, the
+  CD music and ADPCM players and where they are), its 64 KB, 192 KB
+  and 64 KB of RAM, the backup RAM and the Arcade Card's 2 MB, packed.
+  The files are about 450 KB, about 1 MB for a game that fills the
+  card (Strider). Saving needs about 2.5 MB of free memory for a
+  moment. A state for another disc or another System Card is refused
+  with a message, as for HuCards.
+- The Arcade Card is out of beta.
+
 ## New in 3.0
 
 - A new program, RTG AHI, plays the sound through AHI instead of

@@ -308,7 +308,11 @@ LupaAuto:
 	BEQ.S	.err
 	TST.B	LupaMenu
 	BNE.S	.x
+	IFNE	AutoExit
+	JSR	LupaTestOn		; (test builds) guards, a state to start from, Power ON
+	ELSE
 	JSR	PowerON
+	ENDC
 	TST.B	LupaOne
 	BEQ.S	.x
 	ST	LupaQuit		; ONEGAME: the game is left, the program quits
@@ -324,6 +328,26 @@ LupaAuto:
 LupaTestCnt:	DC.L	LupaTest	; (test builds) frames left in the game
 	ENDC
 LupaMax=256
+	IFNE	AutoExit
+; LupaTestOn (AutoExit test builds, LupaAuto with the disc or card in): the guard blocks and
+; stack fill as the embedded start (MemCheckInit), StTestStart, then Power ON or, with a
+; state loaded (StLoad), Power ON + the state (StResume).
+LupaTestOn:
+	MOVEM.L	D0-D7/A0-A6,-(SP)
+	JSR	MemCheckInit
+	MOVEM.L	(SP)+,D0-D7/A0-A6
+	IFEQ	StOff
+	IFNE	StTest
+	JSR	StTestStart
+	TST.L	StPend
+	BEQ.S	.pon
+	JMP	StResume
+.pon:
+	ENDC
+	ENDC
+	JMP	PowerON
+	ENDC
+
 LupaKeys:	DC.B	"AGA",0,"RTG",0,"ONEGAME",0,"MENU",0,"PROFILE",0
 		DC.B	"PREFS",0,"P",0,"RTGMODE",0,"SCANLINES",0
 		DC.B	"SOUNDMIX",0,"PLAINNTSC",0

@@ -237,7 +237,7 @@ Colours menu   how the PC Engine's colours are shown on the display
                                  are RTG Console and AGA Straight RGB.
 Project menu   About, Help Page, Save Prefs, Quit (right mouse button).
 Cartridges     Insert Cartridge, Eject Cartridge.
-States menu    (3.0, HuCards) Save state 1-4, Load state 1-4: see
+States menu    (3.0; CD games 3.1) Save state 1-4, Load state 1-4: see
                Save states below.
 Sound menu     how the PC Engine's six sound channels are played (see
                Sound in section 7), from the next Power ON or
@@ -276,17 +276,21 @@ only if the game changed something, so go back to the menu before
 you switch off. The emulator's drawer has to be writable. Delete a
 game's file to start it from scratch.
 
-Save states (HuCards): the States menu's Save state 1-4 keeps the
-game as it was when you left it with Esc, the whole machine and its
-backup RAM, in the States drawer next to the program, named after
-the ROM (<game>.st1 to .st4). Play first: Power ON, then Esc. Load
-state lists only the slots that hold a file; the state then waits in
-the menu, and Continue starts it (Power ON, Insert or Eject drop it).
-A state made for another game, a damaged file or one from a newer
-version is refused with a message, and nothing changes. A load also
-puts the game's backup RAM back as it was in the state; before that
-is first written to the Saves drawer, the old save file is kept as
-<game>.bup.old. CD games have no save states yet.
+Save states: the States menu's Save state 1-4 keeps the game as it was
+when you left it with Esc, the whole machine and its backup RAM, in
+the States drawer next to the program, named after the ROM or the .cue
+(<game>.st1 to .st4). Play first: Power ON, then Esc. Load state lists
+only the slots that hold a file; the state then waits in the menu, and
+Continue starts it (Power ON, Insert or Eject drop it). A state made
+for another game, a damaged file or one from a newer version is
+refused with a message, and nothing changes. A load also puts the
+game's backup RAM back as it was in the state; before that is first
+written to the Saves drawer, the old save file is kept as
+<game>.bup.old. CD games (3.1) save the CD unit too, where the music
+and ADPCM were, the CD RAM and the Arcade Card's 2 MB (packed): a
+state file is about 450 KB, about 1 MB for a game that fills the card
+(Strider), and saving one needs about 2.5 MB of free memory for a
+moment. A state is refused for another disc or another System Card.
 
 
 5. Controllers and keys
@@ -413,7 +417,7 @@ CD-ROM
     Rondo of Blood, Valis II and Fighting Street in WinUAE.
   * ADPCM speech matches the Mesen emulator's sample for sample in
     Gate of Thunder.
-  * Arcade Card (beta): CD games get an Arcade Card with its 2 MB, so
+  * Arcade Card: CD games get an Arcade Card with its 2 MB, so
     the games that need one run, with System Card 3.0 as above. Art of
     Fighting (Ryuuko no Ken) and Strider Hiryuu play on a PiStorm
     A1200. It needs 2 MB more Fast RAM while a CD game runs.
@@ -487,7 +491,8 @@ Known faults
          2.0 on 12 November, 2.1 on 14 November, 2.2 on 16
          November, 2.3 on 18 November, 2.4 on 21 November, 2.5
          on 23 November, 2.5.1 on 26 November, 2.6 on 28
-         November, 2.7 on 3 December and 3.0 on 10 December.
+         November, 2.7 on 3 December, 3.0 on 10 December and 3.1
+         on 12 December.
 
 In short, the changes from v0.5: the HuC6280 timer, the right CPU
 speed, many game fixes, a new sound engine, an RTG screen and a faster
@@ -501,7 +506,7 @@ replaced the latter in 2020 and stays on Aminet as it is.
 9. Credits
 ----------
   AmiPC-Engine           Juan Antonio Gomez Galvez (GUS Entertainment)
-  Versions 1.0 to 3.0    z00p
+  Versions 1.0 to 3.1    z00p
   Web and menu graphics  Multivac
   CD32 pad reading       Afrotechmods / FAmiga
   With thanks to         Zener and Sandman, and reassembler for his
@@ -518,7 +523,7 @@ PC Engine is a trademark of NEC and Hudson Soft, and TurboGrafx-16 of
 NEC. This program is not affiliated with or endorsed by them.
 
 AmiPCEngine is freeware by Juan Antonio Gomez Galvez (GUS
-Entertainment). Versions 1.0 to 3.0, by z00p, are community updates
+Entertainment). Versions 1.0 to 3.1, by z00p, are community updates
 made and published with his permission.
 
 Please report a game that misbehaves with its name, whether you used

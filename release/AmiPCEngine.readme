@@ -27,6 +27,13 @@ what he started: all 6 sound channels with DDA samples, every sprite palette
 on an RTG screen, and full speed on an A1200 with a PiStorm. His
 v0.3 stays on Aminet as it is.
 
+New in 3.1
+----------
+Save states for CD games and Arcade Card games too, in all three
+programs: the same States menu and four slots per disc. A CD state is
+about 450 KB, about 1 MB for a game that fills the Arcade Card. The
+Arcade Card is out of beta. See CHANGES.txt.
+
 New in 3.0
 ----------
 RTG AHI, a new program: on the RTG display the sound plays through
@@ -189,7 +196,7 @@ may legally have.
 Limits
 ------
 Not all games work. A CD game's disc goes into RAM, so plenty of Fast
-RAM is needed. The Arcade Card is in beta. Not supported: SuperGrafx.
+RAM is needed. Not supported: SuperGrafx.
 Sound: 6 PSG channels on the Amiga's 4, the loudest three and a mix
 of the rest (the RTG AHI program: all six in stereo through AHI).
 Save states: HuCards only. Tested by us on an A1200 with a PiStorm
@@ -200,7 +207,7 @@ The full list is in ReadMe.txt.
 Credits
 -------
 AmiPC-Engine by Juan Antonio Gomez Galvez (GUS Entertainment). Versions
-1.0 to 3.0 by z00p. Web and menu graphics: Multivac. CD32 pad reading:
+1.0 to 3.1 by z00p. Web and menu graphics: Multivac. CD32 pad reading:
 Afrotechmods / FAmiga. Thanks to Zener
 and Sandman, and to reassembler for his guidance and direction.
 

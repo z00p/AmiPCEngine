@@ -3478,6 +3478,7 @@ CdSecs:		DC.L	0	; sectors on the disc
 CdMem:		DC.L	0	; the data tracks (AllocMem)
 CdMemSize:	DC.L	0
 
+	CNOP	0,4		; (a fixed CdSt block length: the CDU state chunk)
 CdSt0:				; cleared at Power ON
 ScSig:		DC.B	0
 ScPhase:	DC.B	0
