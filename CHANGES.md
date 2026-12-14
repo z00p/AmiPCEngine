@@ -4,6 +4,37 @@ AmiPCEngine is built from the sources of AmiPC-Engine v0.5 (June 1st,
 2021) by Juan Antonio Gomez Galvez. This file lists what changed for the
 user, grouped. His v0.3 preview (Aminet, 2020) had fewer features still.
 
+## New in 3.2
+
+- AHI sound is now an option in the Sound menu of the AGA and RTG
+  programs. Choose Output: Paula (the default) or Output: AHI, and
+  use AHI mode... to pick the AHI mode. Save Prefs remembers your
+  choice. The separate RTG AHI program has gone: if you unpack 3.2
+  over 3.1, delete its icon yourself. An AHIMODE ToolType on the AGA
+  or RTG icon overrides the menu.
+- AHI on the AGA screen hasn't been tested. With a PiStorm's HDMI
+  sound (the Emu68 HDMI modes) you only hear it if the AGA picture
+  also goes out through that HDMI port, for example with a
+  Flamethrower, so a requester warns you when you pick one of those
+  modes on AGA. Other AHI drivers, such as WinUAE's or a sound
+  card's, don't need the warning.
+- If you pick one of AHI's own Paula modes ("Paula: ..."), the game
+  now plays on Paula directly and the menu title says so. Before,
+  the game hung on a black screen and Esc didn't work.
+- CD games on AHI play their music at the disc's full 44.1 kHz, as
+  long as you choose Output: AHI before inserting the disc. 4 MB of
+  RAM is always kept free for the system; if a disc's music won't
+  fit at 44.1 kHz, it loads at 22 kHz instead. On Paula, CD music is
+  22 kHz as before.
+- Fixed: for games whose file name is longer than 26 characters (not
+  counting the extension), such as "008 Gradius II - Gofer no
+  Yabou.cue", the States menu showed the wrong slots as used and
+  could miss a new save. The saved states themselves were fine. This
+  had been wrong since 3.0.
+- Fixed: once a game had saved to backup RAM, going back to the menu
+  later could show "No save file yet" if nothing new had been saved
+  in the meantime. It now keeps showing "Game saved".
+
 ## New in 3.1
 
 - Save states for CD games and Arcade Card games, in all three

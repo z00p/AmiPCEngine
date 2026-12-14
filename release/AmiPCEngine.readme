@@ -27,6 +27,19 @@ what he started: all 6 sound channels with DDA samples, every sprite palette
 on an RTG screen, and full speed on an A1200 with a PiStorm. His
 v0.3 stays on Aminet as it is.
 
+New in 3.2
+----------
+AHI sound is now an option in the Sound menu of the AGA and RTG
+programs: Output: Paula (the default) or Output: AHI, with AHI mode...
+to pick the mode. Save Prefs remembers your choice. The separate RTG
+AHI program has gone; if you unpack 3.2 over 3.1, delete its icon
+yourself. AHI on the AGA screen hasn't been tested: over a PiStorm's
+HDMI you only hear it if the AGA picture goes out there too. Picking
+one of AHI's own Paula modes no longer hangs the game. Fixed: the
+States menu showed the wrong slots for games with long file names, and
+the Backup RAM line could forget a save when you went back to the
+menu. See CHANGES.txt.
+
 New in 3.1
 ----------
 Save states for CD games and Arcade Card games too, in all three

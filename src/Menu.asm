@@ -1724,6 +1724,22 @@ PonPrefs:
 	LEA	MainMenuNewTone1+10,A0
 .tt:	BSET	#0,(A0)
 	ENDC
+	IFNE	AhiOpt
+	BCLR	#0,MainMenuNewOut0+10	; Sound output: its tick (AhiWanted: prefs $128, or the word AHIMODE=)
+	BCLR	#0,MainMenuNewOut1+10
+	LEA	MainMenuNewOut0+10,A0
+	JSR	AhiWanted
+	BEQ.S	.aot
+	LEA	MainMenuNewOut1+10,A0
+.aot:	BSET	#0,(A0)
+	BCLR	#4,MainMenuNewOut1+11	; NM_ITEMDISABLED: AHI and AHI mode greyed without ahi.device
+	BCLR	#4,MainMenuNewAhiM+11
+	JSR	AhiHave
+	BNE.S	.aoh
+	BSET	#4,MainMenuNewOut1+11
+	BSET	#4,MainMenuNewAhiM+11
+.aoh:
+	ENDC
 	ENDC
 	IFEQ	PalMenuOff
 	BCLR	#0,MainMenuNewPal0+10	; RTG colours: its tick (prefs $10 bits 0-1: 1 Console, 2 Straight RGB, 0 the default)
@@ -1930,6 +1946,9 @@ DispSel:
 	ENDC
 	JSR	RtgSelect		; D0 = what is in effect
 	BSR.S	DispShow
+	IFNE	AhiOpt
+	JSR	AhiDisp			; the AHI items greyed on AGA, the title
+	ENDC
 	LEA	MainMenuGadgets+(GD_Continue*4),A0	; a game started on the other display: Power ON again
 	MOVE.L	MainMenuWnd,A1
 	MOVEQ	#1,D0
@@ -2270,8 +2289,20 @@ ChooserLists:	DCB.B	MainMenu_CNT*12,0
 ; opens at the AmiPCEngine drawer, the nearest one at or above PROGDIR: holding
 ; Originals. Written as a full path, so prefs saved from a test build stay right.
 ; Nothing found: the prefs' drawer as before. Keeps all registers.
+; First choice (13 Dec): Games:Emulators/AmiPCEngine, the A1200's own games drawer. Only at
+; the first Insert of a run, so the requester keeps the drawer picked after that.
 TestHomeDir:
-	MOVEM.L	D0-D4/A0-A2/A6,-(SP)
+	TST.B	THDone
+	BNE	.r
+	ST	THDone
+	MOVEM.L	D0-D4/A0-A3/A6,-(SP)
+	SUB.L	A1,A1
+	MOVE.L	4.W,A6
+	JSR	-294(A6)		; FindTask(0)
+	MOVE.L	D0,A3
+	MOVE.L	184(A3),-(SP)		; pr_WindowPtr
+	MOVEQ	#-1,D0
+	MOVE.L	D0,184(A3)		; no "Please insert volume Games" requester where there's none
 	MOVE.L	_DosBase,A6
 	LEA	THTab,A2
 .l:	MOVE.L	(A2)+,D4		; the drawer
@@ -2302,10 +2333,13 @@ TestHomeDir:
 	MOVE.W	#$100-1,D0
 .c:	MOVE.B	(A0)+,(A1)+
 	DBF	D0,.c
-.x:	MOVEM.L	(SP)+,D0-D4/A0-A2/A6
-	RTS
+.x:	MOVE.L	(SP)+,184(A3)
+	MOVEM.L	(SP)+,D0-D4/A0-A3/A6
+.r:	RTS
+THDone:	DC.B	0
 	CNOP	0,4
-THTab:	DC.L	THd0,THo0,THd1,THo1,THd2,THo2,THd3,THo3,0
+THTab:	DC.L	THg,THg,THd0,THo0,THd1,THo1,THd2,THo2,THd3,THo3,0
+THg:	DC.B	"Games:Emulators/AmiPCEngine",0
 THd0:	DC.B	"PROGDIR:",0
 THo0:	DC.B	"PROGDIR:Originals",0
 THd1:	DC.B	"PROGDIR:/",0
@@ -2346,6 +2380,12 @@ PREFSOK:
 COPIPREFS:
 	MOVE.B	(A0)+,(A1)+
 	DBF	D0,COPIPREFS
+	CMP.L	#"Snd1",DirPrefs+$120
+	BEQ.S	PREFSSND
+	MOVE.L	#"Snd1",DirPrefs+$120	; a file from before 3.2: Paula, AHI's default mode
+	CLR.L	DirPrefs+$124
+	CLR.L	DirPrefs+$128
+PREFSSND:
 	RTS
 
 
@@ -2360,6 +2400,9 @@ COPIPREFS:
 	CNOP	0,4
 BramLoad:
 	SF	BramGot
+	IFEQ	NO_MENU2
+	SF	BramWrote		; "Game saved" holds from this Power ON on, not just one play stretch
+	ENDC
 	BSR	BramMkName
 	TST.B	BramName
 	BEQ.S	.ret
@@ -2393,9 +2436,6 @@ BramLoad:
 
 	CNOP	0,4
 BramSave:
-	IFEQ	NO_MENU2
-	SF	BramWrote
-	ENDC
 	TST.B	BramName
 	IFEQ	StOff
 	BEQ	.ret			; (StBupKeep's call below: out of a short branch's reach)
@@ -2523,6 +2563,7 @@ BramMkName:
 ; The Backup RAM text in the menu: BramFind after Insert, BramAfter back from play, the ROM
 ; size, this text and the file name printed again (MainMenuText9's chain).
 BramFind:
+	SF	BramWrote		; another game: nothing of its saved yet
 	BSR	BramMkName
 	LEA	tBramNone(PC),A0
 	TST.B	BramName
@@ -2668,13 +2709,17 @@ DirPrefs:
 	DS.B	$100-10
 	ENDC
 
-;;;	DC.B	$00		; $120
-
-	CNOP	0,4
-	DC.B	" -> AmiPC-Engine preferences file <- ",0
+	DC.B	"Snd1"		; $120 - $124-$12B are set (older files have text here: LoadPrefs makes the defaults)
+	DC.L	0		; $124 - AHI mode (AhiOpt, the Sound menu's AHI mode): 0 = AHI Prefs' default mode
+	DC.B	0		; $128 - Sound output (AhiOpt): 0 Paula (the default), 1 AHI
+	DC.B	0,0,0		; $129 -
+	DC.B	" -> AmiPC-Engine prefs <- ",0
 	CNOP	0,4
 FinPrefs:
 BucPrefs=FinPrefs-DirPrefs
+	IFNE	BucPrefs-$148
+	FAIL	the prefs file must stay $148 bytes (older versions read that many)
+	ENDC
 ; -=-=-=-==-=-=-=-==-=-=-=-=-=-=-=-=-=-=-=-=-=-
 	DS.L	6
 	CNOP	0,8
@@ -3673,6 +3718,12 @@ MenuSound:
 	DC.L	ControlRET		; -----
 	ENDC
 	DC.L	CdMusPick		; CD music
+	ENDC
+	IFNE	AhiOpt
+	DC.L	ControlRET		; -----
+	DC.L	OutPick0		; Output: Paula
+	DC.L	OutPick1		; Output: AHI
+	DC.L	AhiModePick		; AHI mode...
 	ENDC
 	IFEQ	NO_TONE
 MenuTone:

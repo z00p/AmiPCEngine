@@ -39,10 +39,11 @@ Contents
   mode of at least 640x212 (640x480 is best). 960x540 is the first
   choice for play, because it is an exact 2x on a 1080p display.
 - Optional: xpkmaster.library, to load XPK-packed cartridge files.
-- Optional, for the RTG AHI program: AHI 4.x or later (ahi.device)
-  with a driver, such as Emu68's HDMI audio driver on a PiStorm.
-- While a game runs the program has the machine and the system is
-  frozen. Leave with Esc, not with a reset.
+- Optional, for AHI sound (Sound menu, Output: AHI): AHI 4.x or later
+  (ahi.device) with a driver, such as Emu68's HDMI audio driver on a
+  PiStorm, or WinUAE's own.
+- While a game runs, the program takes over the whole machine and the
+  system is frozen. Leave with Esc, not with a reset.
 
 
 2. Installation
@@ -75,9 +76,12 @@ Double-click one of the icons in the AmiPCEngine drawer:
                    double height. The line Menu = Classic in a text
                    file AmiPCEngine.config in the drawer gives the
                    menu as before.
-  RTG AHI          (3.0) the RTG program with the sound through AHI
-                   instead of Paula (see AHI below). Its icon has
-                   the ToolTypes RTG and AHIMODE=AUTO.
+
+Both play the sound on Paula, or through AHI if you choose Output: AHI
+in the Sound menu (see AHI below). Versions 3.0 and 3.1 had a separate
+RTG AHI program for this. If you unpack 3.2 over 3.1, delete the old
+RTG AHI icon yourself. Its AHIMODE ToolType now works on the AGA and
+RTG icons.
 
 Up to 1.4 the program was called AmiPCEngine and its RTG icon
 AmiPCEngine RTG. If you unpack 2.0 over 1.4, delete those two icons
@@ -118,10 +122,11 @@ ToolTypes (in the icon's Information window):
              percentage of the disc's own level, 0 to 400. The
              default is 200. Loud tracks may clip at 200 or more.
   AHIMODE=AUTO|<mode ID>|OFF
-             RTG AHI program only: the AHI mode the sound plays on.
-             AUTO (the default) is AHI Prefs' default mode;
-             AHIMODE=$001F0012 the mode with that ID (hex); OFF
-             plays on Paula, as the other programs.
+             plays the sound through AHI on the mode given: AUTO
+             is AHI Prefs' default mode, AHIMODE=$001F0012 the mode
+             with that ID (in hex), and OFF plays on Paula. The
+             ToolType overrides the Sound menu's Output and AHI
+             mode; without it, the Sound menu decides.
   PLAINNTSC  on a PAL Amiga, the NTSC screen is the chipset's own
              NTSC frame, as in 2.1: games run 0.9% slow. Without it
              (the default) the program sets up a 262-line frame at
@@ -175,19 +180,35 @@ at 59.90 Hz, close to the PC Engine's 59.83 Hz. (The chipset's own
 NTSC frame on a PAL Amiga is 59.28 Hz, and up to 2.1 games ran 0.9%
 slow.) An NTSC Amiga uses its own NTSC frame, which is already right.
 
-AHI (the RTG AHI program, 3.0): while a game runs on the RTG
-display, HuCards, CD and Arcade Card games play their sound through
-AHI instead of Paula. On a PiStorm A1200 with Emu68's HDMI audio
-driver as AHI's default mode, the sound comes out of the HDMI with
-the picture. All six channels are mixed in stereo at 48 kHz, each
-with its own balance, and CD music at the disc's 44.1 kHz. Tone >
-Warm works over HDMI too: the program makes the A1200 filter's kind
-of treble cut in the mix. The AGA display, AHIMODE=OFF, a missing
-ahi.device or a mode that won't open play on Paula; the menu's
-screen title says which ("Sound: AHI: <mode name>", or "Sound:
-Paula" and why). The program needs about 1.5 to 2.5% more of a
-PiStorm A1200's frame than the RTG program, and twice the RAM for a
-CD game's music.
+AHI (since 3.0; in the Sound menu since 3.2): choose Output: AHI in
+the Sound menu and HuCards, CD and Arcade Card games play their sound
+through AHI instead of Paula, from the next Power ON or Continue.
+Paula is the default. AHI mode... opens AHI's own requester to pick
+the mode; if you don't pick one, AHI Prefs' default mode is used. On
+a PiStorm A1200 with Emu68's HDMI audio driver, the sound comes out
+of the HDMI port with the picture. All six channels are mixed in
+stereo at 48 kHz, each with its own left/right balance, and CD music
+plays at the disc's own 44.1 kHz. Tone > Warm works over HDMI too:
+the program copies the A1200's treble filter in its own mix.
+
+The sound falls back to Paula if ahi.device is missing, if the mode
+won't open, or if the mode is one of AHI's own Paula modes (those
+can't work while a game has taken over the machine, so the program
+uses Paula directly). The menu's screen title tells you which you'll
+get: "Sound: AHI: <mode name>", or "Sound: Paula" and the reason.
+
+AHI takes about 1.5 to 2.5% more of a PiStorm A1200's time per frame
+than Paula, and a CD game's music needs twice the RAM. The music is
+only loaded at 44.1 kHz if Output: AHI is already chosen when you
+insert the disc, so choose it first. If the music won't fit in RAM at
+44.1 kHz with 4 MB to spare, it's loaded at 22 kHz instead.
+
+AHI on the AGA screen hasn't been tested. With a PiStorm's HDMI sound
+(the Emu68 HDMI modes) you only hear it if the AGA picture also goes
+out through that HDMI port, for example with a Flamethrower, so a
+requester warns you when you pick one of those modes on AGA. Other AHI
+drivers, such as WinUAE's or a sound card's, play as normal without
+the warning.
 
 The AGA picture is 336 pixels wide, so wide games such as R-Type fit,
 and 232 lines high: the bottom 8 lines of a 240-line game are cut. RTG
@@ -254,6 +275,14 @@ Sound menu     how the PC Engine's six sound channels are played (see
                                  silent, and needs no Fast RAM;
                                  sound effects and ADPCM speech stay.
                                  From the next Insert of a .cue.
+               Output: Paula     (3.2) ticked by default: the sound
+                                 plays on the Amiga's own sound chip.
+               Output: AHI       (3.2) the sound plays through AHI
+                                 (see AHI in section 3).
+               AHI mode...       (3.2) opens AHI's requester to choose
+                                 the mode Output: AHI uses.
+                                 Both AHI items are greyed out if
+                                 ahi.device isn't installed.
 Tone menu      Bright (unfiltered), Soft (4.5 kHz), Warm (A1200
                filter): Soft, the default, cuts the treble of a CD
                game's sound mix a little; Warm turns on the Amiga's
@@ -263,7 +292,8 @@ Tone menu      Bright (unfiltered), Soft (4.5 kHz), Warm (A1200
 
 Save Prefs keeps the Screen, Display (the RTG mode), Scanlines,
 Joy-Control, Colours (RTG and AGA), Sound (Centred in both speakers,
-CD music) and Tone settings and the drawer the requester was last in.
+CD music, Output, AHI mode) and Tone settings and the drawer the
+requester was last in.
 
 On OS 3.5 and later (chooser.gadget) the Screen, Display, Scanlines
 and port settings open a list to pick from. Without chooser.gadget,
@@ -397,7 +427,8 @@ CD-ROM
     dump is turned round on loading.
   * The disc is read into RAM before the game starts, each file once
     from start to end: the data tracks (a few MB up to about 30 MB)
-    and the CD music, at about half its size in the BIN file. Gradius
+    and the CD music, at about half its size in the BIN file (its
+    full size with Output: AHI, see section 3). Gradius
     II (a 520 MB BIN) takes about 40 seconds over a network share on
     a PiStorm A1200. Use a machine with plenty of Fast RAM: when it
     runs out, the rest of the music stays silent.
@@ -453,11 +484,11 @@ Sound
   * DDA samples are played a frame or two late. On a PAL screen they
     play about 1/6 low, like the game. Below full speed they are
     stretched (up to 1.5x), and then break up.
-  RTG AHI program: HuCards are mixed in software too, as CD games
-  are, and played through AHI in stereo with each channel's own
-  balance and the LFO's full range; in a test set they were within 1
-  dB of the Mesen emulator. In this program the mix plays the LFO for
-  CD games as well, so the LFO limit above is for the other programs.
+  With Output: AHI, HuCards are mixed in software, as CD games are,
+  and played in stereo with each channel's own balance and the LFO's
+  full range; in a test set they came within 1 dB of the Mesen
+  emulator. The LFO is played for CD games too, so the LFO limit
+  above applies to Paula only.
 
 Known faults
   * Parodius Da!: after PLAY SELECT the ship is picked with button I,
@@ -491,8 +522,8 @@ Known faults
          2.0 on 12 November, 2.1 on 14 November, 2.2 on 16
          November, 2.3 on 18 November, 2.4 on 21 November, 2.5
          on 23 November, 2.5.1 on 26 November, 2.6 on 28
-         November, 2.7 on 3 December, 3.0 on 10 December and 3.1
-         on 12 December.
+         November, 2.7 on 3 December, 3.0 on 10 December, 3.1 on
+         12 December and 3.2 on 14 December.
 
 In short, the changes from v0.5: the HuC6280 timer, the right CPU
 speed, many game fixes, a new sound engine, an RTG screen and a faster
@@ -506,7 +537,7 @@ replaced the latter in 2020 and stays on Aminet as it is.
 9. Credits
 ----------
   AmiPC-Engine           Juan Antonio Gomez Galvez (GUS Entertainment)
-  Versions 1.0 to 3.1    z00p
+  Versions 1.0 to 3.2    z00p
   Web and menu graphics  Multivac
   CD32 pad reading       Afrotechmods / FAmiga
   With thanks to         Zener and Sandman, and reassembler for his
@@ -523,7 +554,7 @@ PC Engine is a trademark of NEC and Hudson Soft, and TurboGrafx-16 of
 NEC. This program is not affiliated with or endorsed by them.
 
 AmiPCEngine is freeware by Juan Antonio Gomez Galvez (GUS
-Entertainment). Versions 1.0 to 3.1, by z00p, are community updates
+Entertainment). Versions 1.0 to 3.2, by z00p, are community updates
 made and published with his permission.
 
 Please report a game that misbehaves with its name, whether you used

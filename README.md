@@ -36,10 +36,11 @@ full speed on an A1200 with a PiStorm. What changed is in
 
 The release archive holds the AmiPCEngine drawer: AGA (the AGA video
 output, with the PC Engine's own colours), RTG (the same program on a
-Picasso96 screen, ToolType `RTG`), RTG AHI (the RTG program with the
-sound through AHI, for example over a PiStorm's HDMI), `ReadMe.txt`, an
+Picasso96 screen, ToolType `RTG`), `ReadMe.txt`, an
 empty `Homebrew` drawer for your `.pce` files, and the `Saves` and
-`States` drawers for backup RAM and save states. It needs a fast machine: an A1200 with a
+`States` drawers for backup RAM and save states. The sound plays on Paula,
+or through AHI (Sound menu, Output: AHI), for example over a PiStorm's HDMI.
+It needs a fast machine: an A1200 with a
 PiStorm, a fast 68060 or similar. The
 manual is [docs/package/ReadMe.txt](docs/package/ReadMe.txt): requirements,
 the menu, keys and pads, and the limits.
@@ -60,9 +61,9 @@ Fast RAM (the disc goes into RAM). Not supported: SuperGrafx.
   source, `-DNO_BUILDINFO=1`); `sh build.sh debug` the same with the debug
   rows, as `build/AmiPCEngine_Debug`. `sh build.sh colour` makes
   the program that ships (`-DAGC=1`: the AGA picture in the PC Engine's own
-  colours; RTG with the word `RTG`). `sh build.sh rtgahi` makes the RTG AHI
-  program (`-DAGC=1 -DAHI=1`, `build/AmiPCEngine_RTGAHI`), with the AHI
-  module in `src/ahi`.
+  colours; RTG with the word `RTG`), with AHI as a Sound menu choice (the
+  AHI module is in `src/ahi`). Up to 3.1 AHI was a separate program; with
+  `DEFS=-DNO_AHIOPT=1`, `sh build.sh rtgahi` still builds that RTG AHI program.
 - The vasm line, for reference:
   `vasmm68k_mot -devpac -nocase -m68020 -Fhunkexe -nosym -maxerrors=0 -o AmiPCEngine Build.asm`
   run inside `src/`.
@@ -70,7 +71,7 @@ Fast RAM (the disc goes into RAM). Not supported: SuperGrafx.
   default. The switch block is at the top of `src/Main.asm`. `-DDbgRows=1`
   draws timing rows at the top of the screen
   (see `docs/package/Debug rows.txt`).
-- Release package: `python tools/make_release.py --build --build-ahi --version 3.1`
+- Release package: `python tools/make_release.py --build --version 3.2`
   builds the release binaries and stages the drawer; the archive is made with
   the Amiga's own `lha`.
 
@@ -87,7 +88,7 @@ Fast RAM (the disc goes into RAM). Not supported: SuperGrafx.
 ## Credit
 
 - **AmiPCEngine:** Juan Antonio Gomez Galvez (GUS Entertainment).
-- **Versions 1.0 to 3.1:** z00p.
+- **Versions 1.0 to 3.2:** z00p.
 - **Web and menu graphics:** Multivac.
 - **CD32 pad reading:** Afrotechmods / FAmiga.
 - **Thanks:** Zener and Sandman, and reassembler for his guidance and direction.
@@ -95,7 +96,7 @@ Fast RAM (the disc goes into RAM). Not supported: SuperGrafx.
 
 ## Licence
 
-AmiPCEngine is freeware by Juan Antonio Gomez Galvez. Versions 1.0 to 3.1, by
+AmiPCEngine is freeware by Juan Antonio Gomez Galvez. Versions 1.0 to 3.2, by
 z00p, are community updates made and published with his permission. See [NOTICE.md](NOTICE.md).
 
 ## Trademarks

@@ -1229,9 +1229,10 @@ StWriteFile:
 
 ; StMkName: the inserted game's name as BramMkName makes it (stem, at most 26
 ; characters): StStem, StName = PROGDIR:States/<stem>.st<slot>, StTmp = <stem>.tmp.
-; Z set: no name (no file name, as in an embedded build).
+; Z set: no name (no file name, as in an embedded build). Keeps D1-D7/A0-A6 (BramMkName's
+; hash of a long name uses D2: StSlotMask's slot bits are in D2).
 StMkName:
-	MOVEM.L	D1/A0-A2,-(SP)
+	MOVEM.L	D1-D2/A0-A2,-(SP)
 	CLR.W	StStemLen
 	JSR	BramMkName		; "PROGDIR:Saves/<stem>.bup"
 	LEA	BramName,A0
@@ -1272,7 +1273,7 @@ StMkName:
 	BRA.S	.ret
 .none:	CLR.W	StStemLen
 	MOVEQ	#0,D0
-.ret:	MOVEM.L	(SP)+,D1/A0-A2
+.ret:	MOVEM.L	(SP)+,D1-D2/A0-A2
 	RTS
 
 ; -------------------------------------------------------------------
@@ -1312,6 +1313,14 @@ StSave:
 	BSR	StWFree
 	MOVE.L	(SP)+,D0
 .done:	ST	StMenuDirty		; the Load items again (also after a failed write: an old file may be gone)
+	IFNE	StDiag
+	LEA	StDgSave,A0
+	BSR	StDgStr
+	BSR	StDgHex
+	LEA	StName,A0
+	BSR	StDgStr
+	BSR	StDgEnd
+	ENDC
 	TST.L	D0
 	BNE.S	.err
 	LEA	tStRowSaved,A0
@@ -1574,12 +1583,40 @@ StForget:
 StMenuSync:
 	MOVEM.L	D0-D4/A0-A3/A6,-(SP)
 	MOVE.L	10*4+4(SP),A3
+	IFNE	StDiag
+	TST.B	StMenuDirty
+	BEQ.S	.dg
+	CMP.L	MainMenuWnd,A3
+	BEQ.S	.dg
+	LEA	StDgOther,A0		; dirty, but another window
+	BSR	StDgStr
+	MOVE.L	A3,D0
+	BSR	StDgHex
+	MOVE.L	MainMenuWnd,D0
+	BSR	StDgHex
+	BSR	StDgEnd
+.dg:
+	ENDC
 	CMP.L	MainMenuWnd,A3
 	BNE.S	.x
 	TST.B	StMenuDirty
 	BEQ.S	.x
 	SF	StMenuDirty
 	BSR	StSlotMask
+	IFNE	StDiag
+	LEA	StDgSync,A0		; "sync mask, old mask, the last name looked at"
+	BSR	StDgStr
+	MOVE.L	D2,D0
+	BSR	StDgHex
+	MOVEQ	#0,D0
+	MOVE.B	StMenuMask,D0
+	BSR	StDgHex
+	MOVE.L	BucCart,D0
+	BSR	StDgHex
+	LEA	StName,A0
+	BSR	StDgStr
+	BSR	StDgEnd
+	ENDC
 	CMP.B	StMenuMask,D2
 	BEQ.S	.x
 	BSR	StMenuMake
@@ -1664,13 +1701,39 @@ StMenuMake:
 	LEA	MTags0,A1
 	JSR	CreateMenusA(A6)
 	MOVE.L	D0,D3
-	BEQ.S	.x
+	IFNE	StDiag
+	LEA	StDgCre,A0
+	BSR	StDgStr
+	BSR	StDgHex
+	MOVE.L	A6,-(SP)
+	MOVEQ	#0,D1
+	MOVE.L	4.W,A6
+	JSR	-$D8(A6)		; AvailMem (any)
+	MOVE.L	(SP)+,A6
+	BSR	StDgHex
+	MOVE.L	VisualInfo,D0
+	BSR	StDgHex
+	BSR	StDgEnd
+	MOVE.L	D3,D0
+	ENDC
+	BEQ	.x
 	MOVE.L	D3,A0
 	MOVE.L	VisualInfo,A1
 	LEA	MTags1,A2
 	JSR	LayoutMenusA(A6)
+	IFNE	StDiag
+	LEA	StDgLay,A0
+	BSR	StDgStr
+	BSR	StDgHex
+	BSR	StDgEnd
+	TST.L	D0
+	ENDC
 	TST.L	D0
 	BEQ.S	.free
+	IFNE	AhiOpt
+	MOVE.L	D3,A0
+	JSR	MenuIndent		; "AHI mode..." in line with the ticked items
+	ENDC
 	MOVE.L	_IntuitionBase,A6
 	MOVE.L	A3,A0
 	JSR	ClearMenuStrip(A6)
@@ -1688,6 +1751,13 @@ StMenuMake:
 	MOVE.L	(A0)+,(A1)+
 	MOVE.L	(A0)+,(A1)+
 	MOVE.B	D2,StMenuMask
+	IFNE	StDiag
+	LEA	StDgSet,A0
+	BSR	StDgStr
+	MOVE.L	D3,D0
+	BSR	StDgHex
+	BSR	StDgEnd
+	ENDC
 .x:	RTS
 .free:	MOVE.L	D3,A0
 	JSR	FreeMenus(A6)
@@ -2301,6 +2371,52 @@ StMLogWrite:
 	BRA	StWriteFile
 	ENDC
 
+	IFNE	StDiag
+; StDiag test builds: the States menu's rebuild, step by step -> PROGDIR:stdiag.txt (the whole
+; log written again at each line's end). All keep every register (flags too: MOVEM).
+StDgStr:				; A0 = a text, 0 at its end
+	MOVEM.L	D0/A0-A1,-(SP)
+	LEA	StDgLog,A1
+	ADD.L	StDgN,A1
+.l:	MOVE.B	(A0)+,D0
+	BEQ.S	.x
+	CMP.L	#StDgLogEnd-2,A1
+	BCC.S	.x
+	MOVE.B	D0,(A1)+
+	BRA.S	.l
+.x:	SUB.L	#StDgLog,A1
+	MOVE.L	A1,StDgN
+	MOVEM.L	(SP)+,D0/A0-A1
+	RTS
+StDgHex:				; " " and D0 as 8 hex digits
+	MOVEM.L	D0-D2/A0,-(SP)
+	LEA	StDgNum+1,A0
+	MOVEQ	#7,D2
+.h:	ROL.L	#4,D0
+	MOVE.B	D0,D1
+	AND.B	#15,D1
+	ADD.B	#"0",D1
+	CMP.B	#"9",D1
+	BLS.S	.d
+	ADDQ.B	#7,D1
+.d:	MOVE.B	D1,(A0)+
+	DBF	D2,.h
+	LEA	StDgNum,A0
+	BSR	StDgStr
+	MOVEM.L	(SP)+,D0-D2/A0
+	RTS
+StDgEnd:				; the line's end, the log to the file
+	MOVEM.L	D0-D1/A0,-(SP)
+	LEA	StDgNl,A0
+	BSR	StDgStr
+	MOVE.L	#StDgNom,D1
+	LEA	StDgLog,A0
+	MOVE.L	StDgN,D0
+	BSR	StWriteFile
+	MOVEM.L	(SP)+,D0-D1/A0
+	RTS
+	ENDC
+
 ; =====================================================================
 	SECTION	StVars,DATA
 
@@ -2440,6 +2556,19 @@ StSumHi:	DC.L	0
 	ENDC
 	ENDC
 
+	IFNE	StDiag
+StDgNom:	DC.B	"PROGDIR:stdiag.txt",0
+StDgNum:	DC.B	" 00000000",0
+StDgNl:		DC.B	10,0
+StDgOther:	DC.B	"dirty, other window (this, main):",0
+StDgSync:	DC.B	"sync (mask, old, BucCart, last name):",0
+StDgCre:	DC.B	"  CreateMenus, AvailMem, VisualInfo:",0
+StDgLay:	DC.B	"  LayoutMenus:",0
+StDgSet:	DC.B	"  new strip set:",0
+StDgSave:	DC.B	"save (rc, name):",0
+	EVEN
+StDgN:		DC.L	0
+	ENDC
 	IFNE	StMenu
 StMAuto:	DC.B	"PCE:auto1.pce",0
 StNmMenu:	DC.B	"PROGDIR:stmenu.txt",0
@@ -2499,6 +2628,10 @@ StTestBuf:	DS.B	ST_BUFCD
 StSums:		DS.L	STSUMMAX
 	ENDC
 	ENDC
+	ENDC
+	IFNE	StDiag
+StDgLog:	DS.B	8192
+StDgLogEnd:
 	ENDC
 	IFNE	StMenu
 StMLog:		DS.B	4096

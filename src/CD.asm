@@ -68,6 +68,7 @@ CD_ASEC=588*4			; the RTG AHI program: all 588 pairs a sector, as on the disc (A
 CD_ASEC=294*4			; 588 pairs a sector at 44.1 kHz, kept as 294 (each two averaged)
 	ENDC
 CD_BIGSECS=256			; sectors a Read for the audio (602 KB)
+CD_RESERVE=4*1024*1024		; free RAM the CD audio always leaves the OS (menus, requesters, AHI, files)
 CD_NOMMAX=40			; the Cartridge line's text, most (with its 0)
 CD_CAPMAX=1100			; samples captured a PCE frame, most (CD audio about 368, 735 in the RTG AHI program; ADPCM up to 534)
 CD_MAXTRK=99
@@ -1748,16 +1749,19 @@ AuTick:
 AuCap:
 	IFNE	AhiCd44
 	TST.B	AhiPlay
-	BNE.S	.all
+	BEQ.S	.par
+	TST.B	CdA44
+	BNE.S	.all			; AHI and the disc's 44.1 kHz in RAM: every tick
+.par:
 	ENDC
 	NOT.B	AuPar
 	BNE	.x
 .all:
 	MOVEQ	#0,D1
 	TST.L	AuSeek
-	BNE.S	.put
+	BNE	.put
 	TST.B	AuStat			; AU_PLAY = 0
-	BNE.S	.put
+	BNE	.put
 	IFNE	CdDbg
 	ADDQ.L	#1,CdDbgP
 	ENDC
@@ -1770,12 +1774,18 @@ AuCap:
 .have:	MOVE.L	AuTRam,D2
 	BEQ.S	.put
 	SUB.L	AuTFirst,D0
+	IFNE	AhiCd44
+	MULU.L	CdAsec,D0		; this disc's bytes a sector
+	ELSE
 	MULU.L	#CD_ASEC,D0
+	ENDC
 	ADD.L	D0,D2
 	MOVEQ	#0,D0
 	MOVE.W	AuSmp,D0
 	IFNE	AhiCd44
 	MOVE.L	D2,A0
+	TST.B	CdA44
+	BEQ.S	.s22			; this disc kept at 22050 Hz
 	TST.B	AhiPlay
 	BNE.S	.one
 	LSR.W	#1,D0			; Paula: pair k, its two samples averaged as the 22050 Hz store did
@@ -1796,6 +1806,9 @@ AuCap:
 	MOVE.W	D2,D1
 	BRA.S	.got
 .one:	MOVE.L	(A0,D0.L*4),D1		; AHI: the tick's own sample
+	BRA.S	.got
+.s22:	LSR.W	#1,D0
+	MOVE.L	(A0,D0.L*4),D1
 .got:
 	ELSE
 	LSR.W	#1,D0
@@ -2238,6 +2251,24 @@ CdMusCliNom:	DC.B	"CDMUSIC=",0
 ; its end, never with Seek: on a network volume a Seek can cost as much as reading up to the new place.
 ; EQ ok; NE with A0 = error.
 CdLoadAll:
+	IFNE	AhiCd44
+	IFNE	AhiOpt
+	SF	CdA44
+	JSR	AhiWanted
+	BEQ.S	.a22
+	IFEQ	AHI_AGA
+	TST.B	RtgWant
+	BEQ.S	.a22			; the AGA display: Paula, so 22050 Hz
+	ENDC
+	ST	CdA44			; Sound output AHI: the disc's 44.1 kHz kept (twice the RAM)
+.a22:
+	ENDC
+	MOVE.L	#294*4,CdAsec
+	TST.B	CdA44
+	BEQ.S	.a2
+	MOVE.L	#588*4,CdAsec
+.a2:
+	ENDC
 	MOVEQ	#0,D7			; data RAM needed
 	CLR.W	CdProgN
 	CLR.W	CdProgM
@@ -2290,6 +2321,11 @@ CdLoadAll:
 	TST.B	DirPrefs+$1E		; CD music off (Sound menu): no audio in RAM, the tracks silent
 	SNE	CdANo
 	ENDC
+	IFNE	AhiCd44
+	IFNE	AhiOpt
+	BSR	CdAFit			; 44.1 kHz only for a disc that fits at it
+	ENDC
+	ENDC
 	MOVEQ	#0,D5			; D5 = file
 .file:	CMP.W	CdFiles,D5
 	BCC	.done
@@ -2315,13 +2351,19 @@ CdLoadAll:
 	ADDQ.W	#1,CdProgN
 	BSR	CdProg
 	MOVE.L	D6,D0
+	IFNE	AhiCd44
+	MULU.L	CdAsec,D0		; this disc's bytes a sector
+	ELSE
 	MULU.L	#CD_ASEC,D0
+	ENDC
+	BSR	CdARoom			; CD_RESERVE kept free: a full RAM fails the OS's menus and requesters
+	BNE.S	.full
 	MOVEQ	#1,D1			; MEMF_PUBLIC
 	MOVE.L	4.W,A6
 	JSR	-$C6(A6)		; AllocMem
 	MOVE.L	D0,TRK_ARAM(A3)
 	BNE.S	.aok
-	ST	CdANo			; no more RAM: this track and the rest silent
+.full:	ST	CdANo			; no more RAM: this track and the rest silent
 	BRA	.tnext
 .aok:	MOVE.L	D0,A5
 	BSR	CdSkipTo
@@ -2340,6 +2382,8 @@ CdLoadAll:
 	BNE	.rclose
 	MOVE.L	CdLBuf,A0
 	IFNE	AhiCd44
+	TST.B	CdA44
+	BEQ.S	.h22			; this disc at 22050 Hz
 	MULU.L	#588,D3			; every pair, little- to big-endian
 	SUBQ.L	#1,D3
 .cv:	MOVE.W	(A0)+,D0
@@ -2350,6 +2394,31 @@ CdLoadAll:
 	MOVE.W	D0,(A5)+
 	SUBQ.L	#1,D3
 	BPL.S	.cv
+	BRA.S	.cvd
+.h22:
+	MULU.L	#294,D3
+	SUBQ.L	#1,D3
+.cv2:	MOVE.W	(A0)+,D0		; L, R, L, R little-endian -> (L+L)/2, (R+R)/2
+	ROL.W	#8,D0
+	EXT.L	D0
+	MOVE.W	(A0)+,D1
+	ROL.W	#8,D1
+	EXT.L	D1
+	MOVE.W	(A0)+,D2
+	ROL.W	#8,D2
+	EXT.L	D2
+	ADD.L	D2,D0
+	ASR.L	#1,D0
+	MOVE.W	(A0)+,D2
+	ROL.W	#8,D2
+	EXT.L	D2
+	ADD.L	D2,D1
+	ASR.L	#1,D1
+	MOVE.W	D0,(A5)+
+	MOVE.W	D1,(A5)+
+	SUBQ.L	#1,D3
+	BPL.S	.cv2
+.cvd:
 	ELSE
 	MULU.L	#294,D3
 	SUBQ.L	#1,D3
@@ -2375,7 +2444,7 @@ CdLoadAll:
 	BPL.S	.cv
 	ENDC
 	TST.L	D6
-	BNE.S	.ard
+	BNE	.ard
 	BRA	.tnext
 .dat:	MOVE.L	CdMem,A5		; a data track
 	ADD.L	TRK_RAM(A3),A5
@@ -2523,7 +2592,65 @@ CdLBuf:		DC.L	CdChunk
 CdLSecs:	DC.L	CdChunkSecs
 CdFPos:		DC.L	0		; CdLoadAll: the place in the open file
 CdANo:		DC.B	0		; CdLoadAll: no more RAM for audio
+	IFNE	AhiCd44
+CdA44:		DC.B	1-AhiOpt	; the disc's audio in RAM at 44.1 kHz (CdAsec 588 pairs a sector), else 22050 Hz
+	CNOP	0,4
+CdAsec:		DC.L	588*4		; CD_ASEC of the disc in RAM (CdLoadAll)
+	ELSE
 		DC.B	0
+	ENDC
+
+; CdARoom: D0 = bytes of CD audio wanted. EQ when allocating them leaves CD_RESERVE free (MEMF_PUBLIC),
+; else NE. Keeps all registers.
+CdARoom:
+	MOVEM.L	D0-D1/A0-A1/A6,-(SP)
+	MOVEQ	#1,D1			; MEMF_PUBLIC
+	MOVE.L	4.W,A6
+	JSR	-$D8(A6)		; AvailMem
+	SUB.L	#CD_RESERVE,D0
+	BCS.S	.no
+	CMP.L	(SP),D0
+	BCS.S	.no
+	CMP.B	D0,D0			; EQ (MOVEM keeps the flags)
+	MOVEM.L	(SP)+,D0-D1/A0-A1/A6
+	RTS
+.no:	MOVEQ	#1,D1			; NE
+	MOVEM.L	(SP)+,D0-D1/A0-A1/A6
+	RTS
+
+	IFNE	AhiCd44
+	IFNE	AhiOpt
+; CdAFit (CdLoadAll, Sound output AHI): the disc's audio kept at 44.1 kHz only when all of it fits
+; with CD_RESERVE left; else the whole disc at 22050 Hz, as on Paula (every track heard, the OS
+; keeps its RAM). Keeps all registers.
+CdAFit:
+	TST.B	CdA44
+	BEQ.S	.x
+	TST.B	CdANo
+	BNE.S	.x			; CD music off: no audio loaded
+	MOVEM.L	D0-D2/D5/A3,-(SP)
+	MOVEQ	#0,D2			; the audio tracks' sectors
+	LEA	CdTrk,A3
+	MOVE.W	CdTracks,D5
+	SUBQ.W	#1,D5
+.t:	TST.B	TRK_TYPE(A3)
+	BNE.S	.n
+	MOVE.L	TRK_LAST(A3),D0
+	SUB.L	TRK_START(A3),D0
+	ADDQ.L	#1,D0
+	ADD.L	D0,D2
+.n:	LEA	TRK_SIZE(A3),A3
+	DBF	D5,.t
+	MOVE.L	D2,D0
+	MULU.L	#588*4,D0
+	BSR	CdARoom
+	BEQ.S	.k
+	SF	CdA44			; too big at 44.1 kHz: 22050 Hz
+	MOVE.L	#294*4,CdAsec
+.k:	MOVEM.L	(SP)+,D0-D2/D5/A3
+.x:	RTS
+	ENDC
+	ENDC
 
 ; A3 = track: its audio block freed. Uses D0-D1/A0-A1/A6.
 CdFreeTrack:
@@ -2533,7 +2660,11 @@ CdFreeTrack:
 	MOVE.L	TRK_LAST(A3),D0
 	SUB.L	TRK_START(A3),D0
 	ADDQ.L	#1,D0
+	IFNE	AhiCd44
+	MULU.L	CdAsec,D0		; this disc's bytes a sector
+	ELSE
 	MULU.L	#CD_ASEC,D0
+	ENDC
 	MOVE.L	4.W,A6
 	JSR	-$D2(A6)		; FreeMem
 	CLR.L	TRK_ARAM(A3)

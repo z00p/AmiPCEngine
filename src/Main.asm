@@ -599,6 +599,9 @@ NO_REL30=0
 	IFND	NO_REL31	; 1 = 3.0 version texts
 NO_REL31=0
 	ENDC
+	IFND	NO_REL32	; 1 = 3.1 version texts
+NO_REL32=0
+	ENDC
 	IFND	RTGCONS		; the default RTG colours, 1 = Console: through a colour matrix (less saturated, blue weaker, 2.7); 0 = straight RGB levels (2.6)
 RTGCONS=1
 	ENDC
@@ -707,9 +710,31 @@ PalRun=(1-NO_AGCCONS)&(1-PalBoth)	; the Colours menu: this run's pair only
 NO_CDSND=0
 	ENDC
 CdSndOff=NO_CDSND|NO_CD|MixOff
-	IFND	AHI	; 1 = the RTG AHI program: CD and Arcade Card games (and HuCards, unless NO_AHIHU=1) on the RTG display play the mix through AHI, the OS let in while they play (src/AHI.asm, src/ahi: the ahi-framework module); the AGA display and a mode that won't open stay on Paula. 0 = no AHI at all (every other program)
-AHI=0
+	IFND	NO_AHIOPT	; 1 = 3.1's programs: AHI only in the RTG AHI program (AHI=1), on the RTG display whenever it opens; 0 = one program, AHI a choice in the Sound menu (Sound output Paula / AHI, prefs $128, Paula the default; AHI mode, prefs $124), on the AGA and the RTG display
+NO_AHIOPT=0
 	ENDC
+	IFND	AHI	; 1 = AHI built in: CD and Arcade Card games (and HuCards, unless NO_AHIHU=1) play the mix through AHI, the OS let in while they play (src/AHI.asm, src/ahi: the ahi-framework module); with NO_AHIOPT=1 the RTG AHI program (the AGA display stays on Paula). 0 = no AHI at all (3.1's other programs)
+AHI=1-NO_AHIOPT
+	ENDC
+AhiOpt=AHI&(1-NO_AHIOPT)
+	IFND	AHI_AGA	; 1 = (the default, 13 Dec 2026) AHI a choice on the AGA display too, untested: with an Emu68 HDMI mode it is only heard when the AGA picture goes out through the PiStorm HDMI (e.g. a Flamethrower), so picking AHI there brings up a warning requester (AhiAgaWarn); other drivers play as normal; where the AGA picture comes through a scaler on another HDMI input, AGA + AHI is silent. 0 = AHI on the RTG display only: on AGA the AHI menu items are greyed and a game plays on Paula
+AHI_AGA=1
+	ENDC
+; AhiKeepRq dest,value: INTREQ cleared but for the OS's pending EXTER and SOFTINT while this run opened
+; AHI (the driver's request must survive the freeze: a held line re-raises on real Paula, WinUAE's
+; Toccata raises once); with AhiOpt a run on Paula clears all, as the programs without AHI.
+AhiKeepRq	MACRO
+	IFNE	AhiOpt
+	TST.B	AhiOn
+	BEQ.S	.akp\@
+	MOVE.W	#$7FFF-AHI_KEEPRQ,\1
+	BRA.S	.akq\@
+.akp\@:	MOVE.W	\2,\1
+.akq\@:
+	ELSE
+	MOVE.W	#$7FFF-AHI_KEEPRQ,\1
+	ENDC
+	ENDM
 AHI_KEEPRQ=$2004		; INTREQ: EXTER, SOFTINT (the OS's, in the AHI program)
 	IFND	AHI_KEEPL6	; 1 = (the default: on the A1200 every take with it is clean) a run that opened AHI keeps INTEN and EXTER as the OS had them through the takeover, so the AHI driver's level 6 interrupt is served all the way from AHIC_Play to the first sound frame. emu68hdmi counts one finished DMA segment a call: with level 6 held off for more than a segment (16 ms) several calls become one, the count falls behind the DMA and from then on it may refill the segment that is playing (the start of every segment plays the ring's old audio). 0 = level 6 off from the takeover until AhiStart's thaw
 AHI_KEEPL6=1
@@ -799,6 +824,9 @@ StFuzzRun=60
 	ENDC
 	IFND	StPad		; test builds: this many bytes (a multiple of 8) early in the code, so the program's addresses move
 StPad=0
+	ENDC
+	IFND	StDiag		; test builds: the States menu's rebuild -> PROGDIR:stdiag.txt
+StDiag=0
 	ENDC
 	IFND	StMenu		; MenuAuto test builds: Insert PCE:auto1.pce, then the States menu's items in turn -> PROGDIR:stmenu.txt
 StMenu=0
@@ -945,7 +973,11 @@ NF_Menu:
 	IFEQ	NO_REL27
 	IFEQ	NO_REL30
 	IFEQ	NO_REL31
+	IFEQ	NO_REL32
+	DC.B	"$VER:AmiPC-Engine Emulator v3.2 (14.12.26)",0,0
+	ELSE
 	DC.B	"$VER:AmiPC-Engine Emulator v3.1 (12.12.26)",0,0
+	ENDC
 	ELSE
 	DC.B	"$VER:AmiPC-Engine Emulator v3.0 (10.12.26)",0,0
 	ENDC
@@ -1180,8 +1212,8 @@ EsContinue:
 
 ; ----------------------------------
 
-	IFNE	AHI		; the OS's pending EXTER and SOFTINT kept: the AHI driver's request must survive the freeze (a held line re-raises on real Paula; WinUAE's Toccata raises once)
-	MOVE.W	#$7FFF-AHI_KEEPRQ,$DFF09C
+	IFNE	AHI
+	AhiKeepRq	$DFF09C,#$7FFF
 	ELSE
 	MOVE.W	#$7FFF,$DFF09C
 	ENDC
@@ -3222,8 +3254,8 @@ CongelaAMIGA:
 	MOVE.L	(SP)+,D0
 	ENDC
 	MOVE.W	$1E(A6),Intreq
-	IFNE	AHI		; the OS's pending EXTER and SOFTINT kept: the AHI driver's request must survive the freeze (a held line re-raises on real Paula; WinUAE's Toccata raises once)
-	MOVE.W	#$7FFF-AHI_KEEPRQ,$9C(A6)
+	IFNE	AHI
+	AhiKeepRq	$9C(A6),D7
 	ELSE
 	MOVE.W	D7,$9C(A6)
 	ENDC
@@ -3396,8 +3428,8 @@ DescongelaAMIGA:
 	MOVE.W	D7,$096(A6)
 	OR.W	D6,Intena
 	OR.W	D6,Intreq
-	IFNE	AHI		; the OS's pending EXTER and SOFTINT kept: the AHI driver's request must survive the freeze (a held line re-raises on real Paula; WinUAE's Toccata raises once)
-	MOVE.W	#$7FFF-AHI_KEEPRQ,$09C(A6)
+	IFNE	AHI
+	AhiKeepRq	$09C(A6),D7
 	ELSE
 	MOVE.W	D7,$09C(A6)
 	ENDC
@@ -3440,8 +3472,8 @@ EspIntV1:NOP
 	BTST	#$05,$01F(A6)
 	BEQ.S	EspIntV1
 	NOP
-	IFNE	AHI		; the OS's pending EXTER and SOFTINT kept: the AHI driver's request must survive the freeze (a held line re-raises on real Paula; WinUAE's Toccata raises once)
-	MOVE.W	#$7FFF-AHI_KEEPRQ,$09C(A6)
+	IFNE	AHI
+	AhiKeepRq	$09C(A6),D7
 	ELSE
 	MOVE.W	D7,$09C(A6)
 	ENDC

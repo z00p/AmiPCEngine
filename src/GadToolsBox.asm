@@ -906,14 +906,18 @@ MainMenuWTitle:
 	IFEQ	NO_REL27
 	IFEQ	NO_REL30
 	IFEQ	NO_REL31
+	IFEQ	NO_REL32
+    DC.B    'AmiPC-Engine Emulator v3.2'
+	ELSE
     DC.B    'AmiPC-Engine Emulator v3.1'
+	ENDC
 	ELSE
     DC.B    'AmiPC-Engine Emulator v3.0'
 	ENDC
 	ELSE
     DC.B    'AmiPC-Engine Emulator v2.7'
 	ENDC
-	IFNE	AHI
+	IFNE	AHI&NO_AHIOPT
     DC.B    '  RTG AHI'
 	ENDC
 	ELSE
@@ -969,14 +973,18 @@ MainMenuWTitle:
 	IFEQ	NO_REL27
 	IFEQ	NO_REL30
 	IFEQ	NO_REL31
+	IFEQ	NO_REL32
+    DC.B    'AmiPC-Engine Emulator v3.2'
+	ELSE
     DC.B    'AmiPC-Engine Emulator v3.1'
+	ENDC
 	ELSE
     DC.B    'AmiPC-Engine Emulator v3.0'
 	ENDC
 	ELSE
     DC.B    'AmiPC-Engine Emulator v2.7'
 	ENDC
-	IFNE	AHI
+	IFNE	AHI&NO_AHIOPT
     DC.B    '  RTG AHI'
 	ENDC
 	ELSE
@@ -2087,7 +2095,11 @@ AboutIText0:
 	IFEQ	NO_REL27
 	IFEQ	NO_REL30
 	IFEQ	NO_REL31
+	IFEQ	NO_REL32
+    DC.B    'AmiPC-Engine Emulator v3.2',0
+	ELSE
     DC.B    'AmiPC-Engine Emulator v3.1',0
+	ENDC
 	ELSE
     DC.B    'AmiPC-Engine Emulator v3.0',0
 	ENDC
@@ -2146,7 +2158,11 @@ AboutIText1:
 	IFEQ	NO_REL27
 	IFEQ	NO_REL30
 	IFEQ	NO_REL31
+	IFEQ	NO_REL32
+    DC.B    '(14 December 2026)',0
+	ELSE
     DC.B    '(12 December 2026)',0
+	ENDC
 	ELSE
     DC.B    '(10 December 2026)',0
 	ENDC
@@ -2205,7 +2221,11 @@ AboutITextZ:
 	IFEQ	NO_REL27
 	IFEQ	NO_REL30
 	IFEQ	NO_REL31
+	IFEQ	NO_REL32
+    DC.B    'Version 3.2: z00p',0
+	ELSE
     DC.B    'Version 3.1: z00p',0
+	ENDC
 	ELSE
     DC.B    'Version 3.0: z00p',0
 	ENDC
@@ -2842,6 +2862,32 @@ MainMenuNewCdm:
     DC.W    $0009
     DC.L    0,0
 	ENDC
+	IFNE	AhiOpt
+SndOutN=(1-HuMixOff)*2+(1-TwinTickOff)+(1-NO_CDMOFF)*(2-(HuMixOff&TwinTickOff))	; the Sound menu's items before these
+    DC.B    2,0			; -----
+    DC.L    $FFFFFFFF
+    DC.L    0
+    DC.W    $0000
+    DC.L    0,0
+MainMenuNewOut0:
+    DC.B    2,0			; Output: Paula / AHI, one of two ticked (PonPrefs, OutPick0/1)
+    DC.L    MainMenuMNameOut0
+    DC.L    0
+    DC.W    $0001
+    DC.L    1<<(SndOutN+2),0
+MainMenuNewOut1:
+    DC.B    2,0
+    DC.L    MainMenuMNameOut1
+    DC.L    0
+    DC.W    $0001
+    DC.L    1<<(SndOutN+1),0
+MainMenuNewAhiM:
+    DC.B    2,0			; AHI mode...: AHI's own mode requester (AhiModePick)
+    DC.L    MainMenuMNameAhiM
+    DC.L    0
+    DC.W    $0000
+    DC.L    0,0
+	ENDC
 	IFEQ	NO_TONE
     DC.B    1,0			; Tone: one of three ticked (PonPrefs, TonePick0-2)
     DC.L    MainMenuMNameTone
@@ -2984,6 +3030,14 @@ MainMenuMNameTwin:
 	IFEQ	NO_CDMOFF
 MainMenuMNameCdm:
     DC.B    'CD music',0
+	ENDC
+	IFNE	AhiOpt
+MainMenuMNameOut0:
+    DC.B    'Output: Paula',0
+MainMenuMNameOut1:
+    DC.B    'Output: AHI',0
+MainMenuMNameAhiM:
+    DC.B    'AHI mode...',0
 	ENDC
 MainMenuMNameTone:
     DC.B    'Tone  ',0
@@ -3623,6 +3677,10 @@ MainMenuDN:
     move.l  VisualInfo,a1
     lea.l   MTags1,a2
     jsr     LayoutMenusA(a6)
+	IFNE	AhiOpt
+	MOVE.L	MainMenuMenus,A0
+	JSR	MenuIndent		; "AHI mode..." in line with the ticked items
+	ENDC
     move.l  Scr,MainMenuSC+4
     moveq   #0,d0
     move.w  MainMenuLeft,d0

@@ -5,7 +5,8 @@
 #   sh build.sh debug     release build with the debug rows (-DDbgRows=1), to build/AmiPCEngine_Debug
 #   sh build.sh colour    the program that ships since 2.0 (-DAGC=1: AGA in the PC Engine's colours, RTG with the word RTG), to build/AmiPCEngine_Colour
 #   sh build.sh colourdebug  the same with the debug rows, to build/AmiPCEngine_ColourDebug
-#   sh build.sh rtgahi    the colour program with AHI for every game on RTG (-DAHI=1, src/AHI.asm), to build/AmiPCEngine_RTGAHI
+#   sh build.sh rtgahi    up to 3.1 the RTG AHI program (-DAHI=1, src/AHI.asm), to build/AmiPCEngine_RTGAHI; since 3.2 AHI is a
+#                         Sound menu choice in colour, and this needs DEFS=-DNO_AHIOPT=1 for the old program
 # OUT=path overrides the output file. DEFS="-DNO_PSGTWIN=0 ..." adds assembler switches (A/B test builds).
 # Every build gets a build number, the commit count, in the window title ("v2.3 build 455").
 # NAME="Keep Sides" names a test build: the window title gets the name, "test build", the
@@ -26,7 +27,7 @@ case "$1" in
 esac
 if [ -n "$NAME" ]; then
   [ "$1" = release ] && { echo "NAME is for test builds, not release"; exit 1; }
-  defs=$(echo "$defs" | sed 's/-DNO_BUILDINFO=1//')
+  defs=$(echo "$defs" | sed 's/-DNO_BUILDINFO=1//')" -DTestHome=1"   # Insert opens at Games:Emulators/AmiPCEngine (or the drawer holding Originals)
 fi
 defs="$defs -DBUILDNUM=$num $DEFS"
 cd src && ../tools/vasmm68k_mot.exe -devpac -nocase -m68020 -Fhunkexe -nosym -maxerrors=0 \

@@ -33,6 +33,7 @@ OUTDIR    default release/drawer (not in git). Result:
 --ahi BINARY / --build-ahi  (3.0) the RTG AHI program (`sh build.sh rtgahi`,
           build/AmiPCEngine_RTGAHI) as "RTG AHI": a tool icon with the ToolTypes RTG
           and AHIMODE=AUTO, in a third column with the States drawer below it.
+          3.0 and 3.1 only: since 3.2 AHI is a Sound menu choice in the program.
 --rtg-copy  "RTG" becomes a second copy of the program with a
           tool icon and the ToolType RTG instead of a project icon whose
           default tool is AGA. Costs one more binary in the archive.

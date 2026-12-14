@@ -36,20 +36,39 @@ AhiRunOpen:
 	TST.B	CdOn
 	BEQ	.x			; HuCards: Paula's voices (NO_AHIHU=1)
 	ENDC
+	IFEQ	AhiOpt
 	MOVE.B	#AHI_N_AGA,AhiNote
 	TST.B	RtgOn
 	BEQ	.x			; the AGA display: Paula
+	ENDC
 	MOVE.B	#AHI_N_OFF,AhiNote
 	TST.B	AhiOff
 	BNE	.x			; AHIMODE=OFF
+	IFNE	AhiOpt
+	MOVE.B	#AHI_N_PAULA,AhiNote
+	BSR	AhiWanted
+	BEQ	.x			; Sound output Paula (the default)
+	IFEQ	AHI_AGA
+	MOVE.B	#AHI_N_AGA,AhiNote
+	TST.B	RtgOn
+	BEQ	.x			; the AGA display: Paula (AHI_AGA=0)
+	ENDC
+	ENDC
 	MOVE.B	#AHI_N_NODEV,AhiNote
 	JSR	SaLib
 	TST.L	D0
 	BEQ	.x			; no ahi.device
 	MOVE.L	AhiWordK,D0
 	MOVE.L	AhiWordId,D1
-	MOVEQ	#0,D2			; no prefs ID (yet)
+	IFNE	AhiOpt
+	MOVE.L	DirPrefs+$124,D2	; the Sound menu's AHI mode (0 = AHI Prefs' default)
+	ELSE
+	MOVEQ	#0,D2			; no prefs ID
+	ENDC
 	JSR	SmResolve
+	MOVE.B	#AHI_N_PDRV,AhiNote
+	BSR	AhiPaulaDrv
+	BNE.S	.pd			; AHI's Paula driver: Paula, played directly
 	LEA	AhiCfg,A0
 	MOVE.L	D0,SA_MODE(A0)
 	MOVE.L	#AHI_RATE,SA_RATE(A0)
@@ -76,6 +95,69 @@ AhiRunOpen:
 	MOVE.B	#AHI_N_FAIL,AhiNote
 .x:	MOVEM.L	(SP)+,D0-D2/A0-A1
 	RTS
+.pd:	JSR	SaUnlib
+	BRA.S	.x
+
+; AhiPaulaDrv (OS alive, SaLib done): D0 = the mode SmResolve gave (0 = AHI's default, the Music
+; unit's mode in ENV:Sys/ahi.prefs). -> NE when that mode's driver is AHI's own Paula driver
+; (AHIDB_Driver "paula"). It plays through Paula on Paula's interrupts, which the takeover turns
+; off, so play stalled with no way back to the menu (A1200 and WinUAE, 14 Dec 2026); and it is
+; the same chip the emulator plays directly. Keeps all registers but the flags.
+AhiPaulaDrv:
+	MOVEM.L	D0-D3/A0-A2/A6,-(SP)
+	MOVE.L	D0,D2
+	BNE.S	.q
+	BSR	AhiPrefsMode
+	TST.L	D2
+	BEQ.S	.no
+.q:	MOVE.L	SaAhi,D0
+	BEQ.S	.no
+	MOVE.L	D0,A6
+	CLR.B	AhiDrvBuf
+	MOVE.L	D2,D0
+	SUB.L	A2,A2
+	LEA	AhiDrvTags,A1
+	JSR	-108(A6)		; AHI_GetAudioAttrsA
+	LEA	AhiDrvBuf,A0
+	LEA	AhiPaulaNom(PC),A1
+.c:	MOVE.B	(A1)+,D1
+	BEQ.S	.end
+	MOVE.B	(A0)+,D0
+	OR.B	#$20,D0			; lower case (letters and digits)
+	CMP.B	D1,D0
+	BEQ.S	.c
+.no:	MOVEM.L	(SP)+,D0-D3/A0-A2/A6
+	MOVE	#4,CCR			; Z
+	RTS
+.end:	TST.B	(A0)			; "paula" and nothing more
+	BNE.S	.no
+	MOVEM.L	(SP)+,D0-D3/A0-A2/A6
+	MOVE	#0,CCR
+	RTS
+AhiPaulaNom:	DC.B	"paula",0
+	EVEN
+
+; AhiNextPaula (OS alive, the menu): NE when the mode the next game asks for (the word AHIMODE=,
+; else the Sound menu's) is AHI's Paula driver. Opens ahi.device for the look and closes it again;
+; if it is already open (never in the menu), Z. Keeps all registers.
+AhiNextPaula:
+	MOVEM.L	D0-D3/A0-A2/A6,-(SP)
+	MOVEQ	#0,D3
+	TST.L	SaAhi
+	BNE.S	.x
+	JSR	SaLib
+	TST.L	D0
+	BEQ.S	.x
+	MOVE.L	AhiWordK,D0
+	MOVE.L	AhiWordId,D1
+	MOVE.L	DirPrefs+$124,D2
+	JSR	SmResolve
+	BSR	AhiPaulaDrv
+	SNE	D3
+	JSR	SaUnlib
+.x:	TST.B	D3
+	MOVEM.L	(SP)+,D0-D3/A0-A2/A6	; (MOVEM keeps the flags)
+	RTS
 
 ; OS alive, the end of DescongelaAMIGA. Keeps all registers.
 AhiRunClose:
@@ -94,11 +176,32 @@ AhiRunClose:
 ; what this program does). Uses D0-D1/A0-A2/A6.
 AhiTitle:
 	MOVE.L	MainMenuWnd,D0
-	BEQ.S	.x
+	BEQ	.x
 	LEA	AhiTitleBuf,A1
 	LEA	AhiNoteFirst,A0
+	IFNE	AhiOpt
+	TST.B	AhiRan
+	BNE.S	.r
+	LEA	AhiNt7,A0		; before a game (or after a pick): the choice
+	BSR	AhiWanted
+	BEQ.S	.c
+	LEA	AhiNtP,A0
+	BSR	AhiNextPaula
+	BNE.S	.c			; AHI's Paula driver: Paula, said before the game too
+	IFEQ	AHI_AGA
+	LEA	AhiNt1,A0		; AHI chosen, the AGA display: Paula
+	ELSE
+	LEA	AhiNt8,A0		; AHI chosen, the AGA display: as RTG (AhiAgaWarn's requester warns for Emu68 HDMI)
+	ENDC
+	TST.B	RtgWant
+	BEQ.S	.c
+	LEA	AhiNt8,A0
+	BRA.S	.c
+.r:
+	ELSE
 	TST.B	AhiRan
 	BEQ.S	.c
+	ENDC
 	MOVEQ	#0,D0
 	MOVE.B	AhiNote,D0
 	MOVE.L	(AhiNoteT,PC,D0.W*4),A0
@@ -117,7 +220,7 @@ AhiTitle:
 	JSR	-276(A6)		; SetWindowTitles
 .x:	RTS
 
-AhiNoteT:	DC.L	AhiNt0,AhiNt1,AhiNt2,AhiNt3,AhiNt4,AhiNt5,AhiNt6
+AhiNoteT:	DC.L	AhiNt0,AhiNt1,AhiNt2,AhiNt3,AhiNt4,AhiNt5,AhiNt6,AhiNt7,AhiNtP
 
 ; MixStart (PSGMix's first frame), frozen, AhiOn: the frame as SndStart measures it, the
 ; mix's rate constants, SaStart, then the thaw. Uses D0-D2/A0-A1.
@@ -375,6 +478,310 @@ AhiModeCli:
 .x:	MOVEM.L	(SP)+,D0-D1/A0-A2
 	RTS
 
+	IFNE	AhiOpt
+; Is AHI this run's choice? OS alive or not. -> Z clear (NE) = AHI: not AHIMODE=OFF, and either the
+; word AHIMODE=AUTO / an ID, or the Sound menu's Output: AHI (prefs $128). Keeps all registers.
+AhiWanted:
+	TST.B	AhiOff
+	BNE.S	.no
+	CMP.L	#SM_BAD,AhiWordK
+	BNE.S	.yes
+	TST.B	DirPrefs+$128
+	RTS
+.no:	MOVE	#4,CCR			; Z
+	RTS
+.yes:	MOVE	#0,CCR
+	RTS
+
+; OS alive: is there an ahi.device? -> NE = yes. Keeps all registers. Only looks (loaded, or
+; DEVS:ahi.device there): opening it here started AHI's driver at the menu, and a setup whose AHI
+; prefs name a missing driver showed a requester even on Paula.
+AhiHave:
+	MOVEM.L	D0-D2/A0-A1/A6,-(SP)
+	MOVE.L	4.W,A6
+	JSR	-132(A6)		; Forbid
+	LEA	350(A6),A0		; ExecBase->DeviceList
+	LEA	AhiDevNom(PC),A1
+	JSR	-276(A6)		; FindName
+	MOVE.L	D0,D2
+	JSR	-138(A6)		; Permit
+	TST.L	D2
+	BNE.S	.x
+	MOVE.L	_DosBase,A6
+	MOVE.L	#AhiDevPath,D1
+	MOVEQ	#-2,D2			; ACCESS_READ
+	JSR	-84(A6)			; Lock
+	MOVE.L	D0,D2
+	BEQ.S	.x
+	MOVE.L	D0,D1
+	JSR	-90(A6)			; UnLock
+.x:	TST.L	D2
+	MOVEM.L	(SP)+,D0-D2/A0-A1/A6
+	RTS
+AhiDevPath:	DC.B	"DEVS:"
+AhiDevNom:	DC.B	"ahi.device",0
+	EVEN
+
+; The Sound menu (OS alive): Output: Paula / AHI (Intuition moves the tick), prefs $128, from the
+; next game (a CD game's 44.1 kHz from the next Insert). The screen title says the choice.
+OutPick0:
+	CLR.B	DirPrefs+$128
+	BRA.S	OutPickT
+OutPick1:
+	MOVE.B	#1,DirPrefs+$128
+	IFNE	AHI_AGA
+	BSR	AhiAgaWarn
+	ENDC
+OutPickT:
+	MOVEM.L	D0-D1/A0-A2/A6,-(SP)
+	SF	AhiRan
+	BSR	AhiTitle
+	MOVEM.L	(SP)+,D0-D1/A0-A2/A6
+	RTS
+
+; AhiGrey (MenuIndent, so after every LayoutMenus): A0 = the menu strip. Output: AHI and AHI mode...
+; enabled only with an ahi.device and (AHI_AGA=0) the RTG display chosen. Keeps all registers.
+AhiGrey:
+	MOVEM.L	D0-D2/A0-A2,-(SP)
+	MOVEQ	#0,D2			; D2 = 0 greyed, 1 enabled
+	IFEQ	AHI_AGA
+	TST.B	RtgWant
+	BEQ.S	.g
+	ENDC
+	BSR	AhiHave
+	SNE	D2
+.g:
+.menu:	MOVE.L	A0,D0
+	BEQ.S	.x
+	MOVE.L	18(A0),A1		; mu_FirstItem
+.item:	MOVE.L	A1,D0
+	BEQ.S	.next
+	BTST	#1,13(A1)		; ITEMTEXT
+	BEQ.S	.ni
+	MOVE.L	18(A1),D0		; mi_ItemFill
+	BEQ.S	.ni
+	MOVE.L	D0,A2
+	MOVE.L	12(A2),D0		; it_IText
+	CMP.L	#MainMenuMNameOut1,D0
+	BEQ.S	.set
+	CMP.L	#MainMenuMNameAhiM,D0
+	BNE.S	.ni
+.set:	BCLR	#4,13(A1)		; ITEMENABLED
+	TST.B	D2
+	BEQ.S	.ni
+	BSET	#4,13(A1)
+.ni:	MOVE.L	(A1),A1			; mi_NextItem
+	BRA.S	.item
+.next:	MOVE.L	(A0),A0			; mu_NextMenu
+	BRA.S	.menu
+.x:	MOVEM.L	(SP)+,D0-D2/A0-A2
+	RTS
+
+	IFNE	AHI_AGA
+; AhiAgaWarn (Output: AHI or a mode picked, OS alive, ahi.device not open): on the AGA display, when
+; the mode in use is Emu68 HDMI's, a requester says AHI is only heard there when the AGA picture goes
+; out through the PiStorm's HDMI, and is untested (the same words as AmiMasterGear, AmiGameBoy,
+; Arnold and AmiMSX). Other drivers (WinUAE, sound cards) play on AGA as normal. Keeps all registers.
+AhiAgaWarn:
+	TST.B	RtgWant
+	BNE.S	.x
+	MOVEM.L	D0-D3/A0-A3/A6,-(SP)
+	BSR	AhiEmuHdmi
+	BEQ.S	.n
+	MOVE.L	MainMenuWnd,A0
+	LEA	AhiWarnES,A1
+	SUB.L	A2,A2
+	SUB.L	A3,A3
+	MOVE.L	_IntuitionBase,A6
+	JSR	-588(A6)		; EasyRequestArgs
+.n:	MOVEM.L	(SP)+,D0-D3/A0-A3/A6
+.x:	RTS
+
+; AhiEmuHdmi (OS alive, ahi.device not open): is the mode the next game asks for Emu68 HDMI's?
+; The word AHIMODE=<id> wins, then the Sound menu's mode; 0 (AHI's default) is the Music unit's
+; mode in ENV:Sys/ahi.prefs (AHI_DEFAULT_ID is only for AHI_AllocAudioA). AHIDB_Driver is
+; compared with "emu68hdmi". -> NE = yes. Uses D0-D3/A0-A2/A6.
+AhiEmuHdmi:
+	MOVE.L	DirPrefs+$124,D2
+	MOVE.L	AhiWordK,D0
+	CMP.L	#SM_AUTO,D0
+	BNE.S	.w
+	MOVEQ	#0,D2
+.w:	CMP.L	#SM_ID,D0
+	BNE.S	.p
+	MOVE.L	AhiWordId,D2
+.p:	TST.L	D2
+	BNE.S	.q
+	BSR	AhiPrefsMode
+	TST.L	D2
+	BEQ.S	.no
+.q:	JSR	SaLib
+	TST.L	D0
+	BEQ.S	.no
+	MOVE.L	D0,A6
+	CLR.B	AhiDrvBuf
+	MOVE.L	D2,D0
+	SUB.L	A2,A2
+	LEA	AhiDrvTags,A1
+	JSR	-108(A6)		; AHI_GetAudioAttrsA
+	JSR	SaUnlib
+	LEA	AhiDrvBuf,A0
+	LEA	AhiEmuNom(PC),A1
+.c:	MOVE.B	(A1)+,D1
+	BEQ.S	.yes
+	MOVE.B	(A0)+,D0
+	OR.B	#$20,D0			; lower case (letters and digits)
+	CMP.B	D1,D0
+	BEQ.S	.c
+.no:	MOVE	#4,CCR			; Z
+	RTS
+.yes:	MOVE	#0,CCR
+	RTS
+AhiEmuNom:	DC.B	"emu68hdmi",0
+	EVEN
+
+; AhiPrefsMode: D2 = the Music unit's (AHI_NO_UNIT, 255) audio mode in ENV:Sys/ahi.prefs (IFF PREF,
+; AHIU chunks: unit byte, pad, channels word, mode long), 0 when there's none. Uses D0-D3/A0-A1/A6.
+AhiPrefsMode:
+	MOVEQ	#0,D2
+	MOVE.L	_DosBase,A6
+	MOVE.L	#AhiPrefsNom,D1
+	MOVE.L	#1005,D2		; MODE_OLDFILE
+	JSR	-30(A6)			; Open
+	MOVEQ	#0,D2
+	MOVE.L	D0,D3
+	BEQ	.x
+	MOVE.L	D3,D1
+	MOVE.L	#AhiPrefsBuf,D2
+	MOVE.L	#AHI_PREFSZ,D3
+	MOVE.L	D1,-(SP)
+	JSR	-42(A6)			; Read
+	MOVE.L	(SP)+,D1
+	MOVE.L	D0,-(SP)
+	JSR	-36(A6)			; Close
+	MOVE.L	(SP)+,D3		; D3 = the bytes read
+	MOVEQ	#0,D2
+	LEA	AhiPrefsBuf,A0
+	CMP.L	#12,D3
+	BLT.S	.x
+	CMP.L	#"FORM",(A0)
+	BNE.S	.x
+	CMP.L	#"PREF",8(A0)
+	BNE.S	.x
+	LEA	12(A0),A1
+	ADD.L	D3,A0			; A0 = the end
+.ck:	LEA	8(A1),A1
+	CMP.L	A0,A1
+	BHI.S	.x
+	MOVE.L	-4(A1),D0		; the chunk's size
+	CMP.L	#"AHIU",-8(A1)
+	BNE.S	.nx
+	CMP.L	#8,D0
+	BLT.S	.nx
+	LEA	8(A1),A6
+	CMP.L	A0,A6
+	BHI.S	.x
+	CMP.B	#255,(A1)		; ahiup_Unit: the Music unit
+	BNE.S	.nx
+	MOVE.L	4(A1),D2		; ahiup_AudioMode
+	BRA.S	.x
+.nx:	ADDQ.L	#1,D0
+	BCLR	#0,D0
+	ADD.L	D0,A1
+	BRA.S	.ck
+.x:	RTS
+	ENDC
+
+; AhiDisp: the Display gadget changed (OS alive, the menu window open): the AHI items greyed or not on
+; the live strip, and the title says what the next game plays on. Keeps all registers.
+AhiDisp:
+	MOVEM.L	D0-D1/A0-A2/A6,-(SP)
+	MOVE.L	MainMenuWnd,D0
+	BEQ.S	.x
+	MOVE.L	MainMenuMenus,D0
+	BEQ.S	.t
+	MOVE.L	_IntuitionBase,A6
+	MOVE.L	MainMenuWnd,A0
+	JSR	-54(A6)			; ClearMenuStrip
+	MOVE.L	MainMenuMenus,A0
+	BSR	AhiGrey
+	MOVE.L	MainMenuWnd,A0
+	MOVE.L	MainMenuMenus,A1
+	JSR	-702(A6)		; ResetMenuStrip
+.t:	SF	AhiRan
+	BSR	AhiTitle
+.x:	MOVEM.L	(SP)+,D0-D1/A0-A2/A6
+	RTS
+
+; AHI mode...: AHI's own mode requester over the menu window; prefs $124, from the next game.
+; MenuIndent (after LayoutMenus): A0 = the menu strip. GadTools leaves room for the tick only in
+; items that have one, so "AHI mode..." stood out to the left of Output: Paula / AHI. Its text
+; gets their left edge. Keeps all registers.
+MenuIndent:
+	BSR	AhiGrey
+	MOVEM.L	D0-D1/A0-A3,-(SP)
+	SUB.L	A2,A2			; the AHI mode item's IntuiText
+	MOVEQ	#-1,D1			; the Output items' left edge
+.menu:	MOVE.L	A0,D0
+	BEQ.S	.set
+	MOVE.L	18(A0),A1		; mu_FirstItem
+.item:	MOVE.L	A1,D0
+	BEQ.S	.next
+	MOVE.L	18(A1),D0		; mi_ItemFill
+	BEQ.S	.ni
+	BTST	#1,13(A1)		; ITEMTEXT (text, not an image)
+	BEQ.S	.ni
+	MOVE.L	D0,A3
+	MOVE.L	12(A3),D0		; it_IText
+	CMP.L	#MainMenuMNameAhiM,D0
+	BNE.S	.o
+	MOVE.L	A3,A2
+	BRA.S	.ni
+.o:	CMP.L	#MainMenuMNameOut0,D0
+	BNE.S	.ni
+	MOVE.W	4(A3),D1		; it_LeftEdge
+.ni:	MOVE.L	(A1),A1			; mi_NextItem
+	BRA.S	.item
+.next:	MOVE.L	(A0),A0			; mu_NextMenu
+	BRA.S	.menu
+.set:	MOVE.L	A2,D0
+	BEQ.S	.x
+	TST.W	D1
+	BMI.S	.x
+	MOVE.W	D1,4(A2)
+.x:	MOVEM.L	(SP)+,D0-D1/A0-A3
+	RTS
+
+AhiModePick:
+	MOVEM.L	D0-D2/A0-A2/A6,-(SP)
+	MOVEQ	#0,D2			; D2 = 1 a mode was picked
+	JSR	SaLib
+	TST.L	D0
+	BEQ.S	.x
+	MOVE.L	MainMenuWnd,A0
+	SUB.L	A1,A1			; AHI's title
+	SUB.L	A2,A2			; the screen's font
+	MOVE.L	DirPrefs+$124,D0
+	MOVE.L	#AHI_RATE,D1
+	JSR	SmPick
+	TST.L	D0
+	BMI.S	.u			; cancelled
+	MOVE.L	D0,DirPrefs+$124
+	MOVEQ	#1,D2
+.u:	JSR	SaUnlib
+	TST.L	D2
+	BEQ.S	.x
+	SF	AhiRan
+	BSR	AhiTitle		; the new mode in the title, not the last game's note
+	IFNE	AHI_AGA
+	BSR	AhiWanted
+	BEQ.S	.x
+	BSR	AhiAgaWarn		; (after SaUnlib: it opens ahi.device itself)
+	ENDC
+.x:	MOVEM.L	(SP)+,D0-D2/A0-A2/A6
+	RTS
+	ENDC
+
 	SECTION	AhiData,DATA
 AhiToneT:	DC.L	27000		; rates below: the coefficients beside (b, a of y1; /16384)
 		DC.W	7002,2380	; 22050
@@ -401,6 +808,21 @@ AhiWarmT:	DC.L	27000		; Sound tone Warm (MixWarm): rates below, b, a1, a2 beside
 		DC.L	0
 	ENDC
 AhiModeNom:	DC.B	"AHIMODE",0
+	IFNE	AhiOpt&AHI_AGA
+	CNOP	0,4
+AhiWarnES:	DC.L	20,0,AhiWarnT,AhiWarnB,AhiWarnG	; EasyStruct
+AhiWarnT:	DC.B	"AHI on the AGA screen",0
+AhiWarnB:	DC.B	"AHI's sound comes out of the PiStorm's HDMI.",10
+		DC.B	"On the AGA screen you only hear it if the AGA",10
+		DC.B	"picture also goes out through that HDMI",10
+		DC.B	"(e.g. a Flamethrower). Not tested yet.",0
+AhiWarnG:	DC.B	"OK",0
+AhiPrefsNom:	DC.B	"ENV:Sys/ahi.prefs",0
+	EVEN
+AhiDrvTags:	DC.L	$80008065,AhiDrvBuf	; AHIDB_Driver
+		DC.L	$8000007A,32		; AHIDB_BufferLen
+		DC.L	0
+	ENDC
 	IFNE	AhiHu
 AhiNoteFirst:	DC.B	"Sound: AHI on the RTG display, Paula on AGA",0
 	ELSE
@@ -413,6 +835,9 @@ AhiNt3:		DC.B	"Sound: Paula (no ahi.device)",0
 AhiNt4:		DC.B	"Sound: Paula (the AHI mode didn't open, or another program has it)",0
 AhiNt5:		DC.B	"Sound: ",0
 AhiNt6:		DC.B	"Sound: Paula (AHI didn't start, so Paula took over)",0
+AhiNt7:		DC.B	"Sound: Paula",0
+AhiNt8:		DC.B	"Sound: AHI (Sound menu)",0
+AhiNtP:		DC.B	"Sound: Paula (the AHI mode is AHI's Paula driver: Paula plays directly)",0
 AhiModeTTNom:	DC.B	"AHIMODE",0
 	EVEN
 AhiWordK:	DC.L	SM_BAD		; SmParse's kind: no word
@@ -426,9 +851,16 @@ AHI_N_NODEV	= 3		; no ahi.device
 AHI_N_FAIL	= 4		; the mode didn't open (AhiErr = SA_E_*)
 AHI_N_AHI	= 5		; AHI
 AHI_N_GONE	= 6		; AHI gave up in play: Paula
+AHI_N_PAULA	= 7		; (AhiOpt) Sound output Paula
+AHI_N_PDRV	= 8		; the mode is AHI's Paula driver: Paula directly (AhiPaulaDrv)
 
 	SECTION	AhiBss,BSS
 	CNOP	0,4
+	IFNE	AhiOpt&AHI_AGA
+AHI_PREFSZ	= 1024
+AhiPrefsBuf:	DS.B	AHI_PREFSZ
+AhiDrvBuf:	DS.B	32
+	ENDC
 AhiCfg:		DS.B	SA_SIZE
 AhiRate:	DS.L	1
 AhiFrameCC:	DS.L	1
