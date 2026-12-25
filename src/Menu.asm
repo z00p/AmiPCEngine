@@ -276,6 +276,8 @@ ControlKeys:	DC.W	0
 ; -=-=-=-==-=-=-=-==-=-=-=-=-=-=-=-=-=-=-=-=-=-
 		CNOP	0,4
 FileNom:	DS.B	$208
+FileIn:		DS.B	$208		; FileNom of the cartridge that is in (InsFail puts it back)
+InsGone:	DC.B	0		; this Insert has let go of the old cartridge or disc
 		CNOP	0,4
 BuferDsk:	DS.L	8
 		CNOP	0,4
@@ -549,6 +551,9 @@ ImprHelpJoy:
 ; ------------------------------------------
 
 ImpError:
+	IFNE	InsTest
+	JMP	StMLogMsg		; (test builds) into the log, no window
+	ENDC
 	MOVE.L	A0,ImpErrorText0+$C
 
 	BSR	DisMouse
@@ -777,17 +782,12 @@ Insert:
 	MOVE.L	InsReqBase,A2
 	BSR	ArreglaNom
 InsertLoad:			; FileNom set: load it (MenuAuto test builds come in here)
-	IFEQ	StOff
-	JSR	StForget		; no paused game to save, a new identity
-	ENDC
+	SF	InsGone
 	IFEQ	NO_CD
 	JSR	CdInsert		; a .cue: the disc into RAM, FileNom = the System Card
 	TST.L	D0
 	BEQ.S	.cdOk
-	IFEQ	NO_LUPA
-	ST	LupaErr
-	ENDC
-	BRA	ImpError
+	BRA	InsFail
 .cdOk:
 	ENDC
 
@@ -867,6 +867,10 @@ EsXpkFile:
 	ADD.L	#$0080,D0
 	MOVE.L	D0,-(SP)
 
+	ST	InsGone			; the new cartridge will do: the old one goes from here on
+	IFEQ	StOff
+	JSR	StForget		; no paused game to save, a new identity
+	ENDC
 	MOVE.L	BucCart(PC),D0
 	BEQ.S	NoHayCart
 	MOVE.L	DirCart(PC),A1
@@ -913,6 +917,9 @@ SiCompri0:
 	MOVE.L	A0,D2
 	MOVE.L	BucFile(PC),D3
 	SUB.L	#(4*4),D3
+	IFNE	InsTest
+	ADD.L	InsTRead,D3		; (test builds) 1 = a short read
+	ENDC
 	BSR	ReadFile
 	BNE	ReadError
 
@@ -976,6 +983,11 @@ SiRawCartSize:
 	IFEQ	NO_CD
 	JSR	CdInserted		; the disc goes in (its System Card loaded), or out (a HuCard)
 	ENDC
+	LEA	FileNom(PC),A0
+	LEA	FileIn(PC),A1
+InsCpIn:
+	MOVE.B	(A0)+,(A1)+
+	BNE.S	InsCpIn
 
 	MOVEQ	#-1,D1
 	MOVE.W	PagCart,D0
@@ -1234,40 +1246,71 @@ MenuAutoWhich:	DC.B	0
 	ENDC
 
 ErNoStc:
-	IFEQ	NO_LUPA
-	ST	LupaErr
-	ENDC
-	BSR	CloseFile
 	LEA	tErNoStc,A0
-	BRA	ImpError
+	BRA.S	InsFail
 OpenError:
-	IFEQ	NO_LUPA
-	ST	LupaErr
-	ENDC
 	LEA	tErOpenFile,A0
-	BRA	ImpError
+	BRA.S	InsFail
 ReadError:
-	IFEQ	NO_LUPA
-	ST	LupaErr
-	ENDC
-	BSR	CloseFile
 	LEA	tErReadFile,A0
-	BRA	ImpError
+	BRA.S	InsFail
 NoNESCart:
-	IFEQ	NO_LUPA
-	ST	LupaErr
-	ENDC
-	BSR	CloseFile
 	LEA	tErNoNESCart,A0
-	BRA	ImpError
+	BRA.S	InsFail
 OutOfMem:
+	LEA	tErOutOfMem,A0
+
+; InsFail: an Insert that failed, A0 = the error text. The game that was in stays, under its own
+; name (FileNom names the .bup and the states), and Continue goes on with it. Once its cartridge
+; or disc has been freed there is nothing to go on with: no cartridge in, as after Eject.
+InsFail:
+	MOVE.L	A0,-(SP)
 	IFEQ	NO_LUPA
 	ST	LupaErr
 	ENDC
-	CLR.L	BucCart
 	BSR	CloseFile
-	LEA	tErOutOfMem,A0
+	IFEQ	NO_CD
+	TST.B	CdPend			; the new disc is in RAM but its System Card didn't load
+	BEQ.S	.noDisc
+	JSR	CdFree
+	JSR	CdNameBack
+	SF	CdPend
+.noDisc:
+	ENDC
+	LEA	FileIn(PC),A0
+	LEA	FileNom(PC),A1
+.name:	MOVE.B	(A0)+,(A1)+
+	BNE.S	.name
+	TST.B	InsGone
+	BEQ.S	.stays
+	BSR.S	InsDrop
+.stays:	MOVE.L	(SP)+,A0
 	BRA	ImpError
+
+; InsDrop: what is left of a cartridge or disc goes; the menu as after Eject.
+InsDrop:
+	IFEQ	StOff
+	JSR	StForget
+	ENDC
+	IFEQ	NO_CD
+	JSR	CdFree
+	SF	CdOn
+	ENDC
+	MOVE.L	DirCart(PC),D0		; 0 = no memory for it
+	BEQ.S	.noMem
+	MOVE.L	D0,A1
+	MOVE.L	BucCart(PC),D0
+	MOVE.L	$4.W,A6
+	JSR	-$D2(A6)		; FreeMem
+.noMem:	CLR.L	BucCart
+	CLR.L	DirCart
+	MOVE.L	#tTipoROM,MainMenuText9+$C		; 'ROM:' ----
+	MOVE.L	#MainMenuIText12,MainMenuText12+$C	; No Cart Inserted.
+	IFEQ	NO_MENU2|NO_BRAMSAVE
+	MOVE.L	#tBramDash,MainMenuText11+$C
+	BSR	PrintCartTexts
+	ENDC
+	BRA	EjNoHayCart		; Continue ghosted
 
 
 	CNOP	0,8
@@ -2462,6 +2505,20 @@ BramSave:
 	JSR	StBupKeep		; after a state load: the .bup as it was -> .bup.old first
 	BNE.S	.err
 	ENDC
+	IFEQ	StOff
+	LEA	BramName,A0		; the save goes in <name>.tmp first, then in the .bup's place: a full
+	LEA	BramTmp(PC),A1		; disk or a write error leaves the old .bup as it was
+.tmp:	MOVE.B	(A0)+,(A1)+
+	BNE.S	.tmp
+	MOVE.L	#".tmp",-5(A1)
+	LEA	SRAM,A0
+	MOVE.L	#8*1024,D0
+	LEA	BramTmp(PC),A2
+	LEA	BramName(PC),A3
+	JSR	StPutFile
+	TST.L	D0
+	BNE.S	.err
+	ELSE
 	MOVE.L	#BramName,D1
 	MOVE.L	#1006,D2
 	BSR	OpenFile
@@ -2471,6 +2528,7 @@ BramSave:
 	BSR	WriteFile
 	BNE.S	.err
 	BSR	CloseFile
+	ENDC
 	IFEQ	NO_MENU2
 	ST	BramWrote
 	ENDC
@@ -2630,6 +2688,7 @@ BramOld:	DC.B	0
 BramGot:	DC.B	0
 	EVEN
 BramName:	DS.B	50
+BramTmp:	DS.B	50
 	CNOP	0,4
 	ENDC
 
@@ -2933,6 +2992,12 @@ WriteFile:
 	MOVE.L	_DosBase,A6
 	MOVE.L	DisBase,D1
 	MOVE.L	D3,-(SP)
+	IFNE	InsTest
+	TST.B	InsTFull
+	BEQ.S	.tw
+	LSR.L	#1,D3			; (test builds) the disk fills up half way
+.tw:
+	ENDC
 	JSR	-48(A6)			; WRITE
 	MOVE.L	(SP)+,D3
 	CMP.L	D0,D3

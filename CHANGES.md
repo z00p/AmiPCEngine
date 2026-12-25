@@ -4,6 +4,33 @@ AmiPCEngine is built from the sources of AmiPC-Engine v0.5 (June 1st,
 2021) by Juan Antonio Gomez Galvez. This file lists what changed for the
 user, grouped. His v0.3 preview (Aminet, 2020) had fewer features still.
 
+## New in 3.2.1
+
+Fixes for saves and for Insert, all of them for when something goes
+wrong.
+
+- If you paused a game, tried to insert a file that isn't a HuCard and
+  then chose Continue, the game's backup RAM was saved under the other
+  file's name. It could even replace another game's save. The paused
+  game now stays in the menu under its own name and saves to its own
+  file.
+- The same goes for a CD whose .cue names a file that isn't there. If
+  a CD game was paused, its disc has already left memory by then, so
+  the menu now says "No Cartridge Inserted!" and Continue is greyed
+  out. Insert the game again to carry on from its last save. Before,
+  Continue started it without its disc.
+- If a HuCard couldn't be read to the end, the menu still offered
+  Continue with no game in memory. It no longer does.
+- If the disk filled up while a game's backup RAM was being saved, the
+  old save was lost too. The new save is now written to a separate
+  file first and only replaces the old one once it's complete.
+- If the disk filled up during a save state, part of a file was left
+  behind in the States drawer. It's now deleted.
+- RTG: each frame takes slightly less work, because the pad is no
+  longer read twice.
+- The message for a CD with a missing file now says "A CD file is
+  missing!".
+
 ## New in 3.2
 
 - AHI sound is now an option in the Sound menu of the AGA and RTG

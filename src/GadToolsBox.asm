@@ -907,7 +907,11 @@ MainMenuWTitle:
 	IFEQ	NO_REL30
 	IFEQ	NO_REL31
 	IFEQ	NO_REL32
+	IFEQ	NO_REL321
+    DC.B    'AmiPC-Engine Emulator v3.2.1'
+	ELSE
     DC.B    'AmiPC-Engine Emulator v3.2'
+	ENDC
 	ELSE
     DC.B    'AmiPC-Engine Emulator v3.1'
 	ENDC
@@ -974,7 +978,11 @@ MainMenuWTitle:
 	IFEQ	NO_REL30
 	IFEQ	NO_REL31
 	IFEQ	NO_REL32
+	IFEQ	NO_REL321
+    DC.B    'AmiPC-Engine Emulator v3.2.1'
+	ELSE
     DC.B    'AmiPC-Engine Emulator v3.2'
+	ENDC
 	ELSE
     DC.B    'AmiPC-Engine Emulator v3.1'
 	ENDC
@@ -2096,7 +2104,11 @@ AboutIText0:
 	IFEQ	NO_REL30
 	IFEQ	NO_REL31
 	IFEQ	NO_REL32
+	IFEQ	NO_REL321
+    DC.B    'AmiPC-Engine Emulator v3.2.1',0
+	ELSE
     DC.B    'AmiPC-Engine Emulator v3.2',0
+	ENDC
 	ELSE
     DC.B    'AmiPC-Engine Emulator v3.1',0
 	ENDC
@@ -2159,7 +2171,11 @@ AboutIText1:
 	IFEQ	NO_REL30
 	IFEQ	NO_REL31
 	IFEQ	NO_REL32
+	IFEQ	NO_REL321
+    DC.B    '(25 December 2026)',0
+	ELSE
     DC.B    '(14 December 2026)',0
+	ENDC
 	ELSE
     DC.B    '(12 December 2026)',0
 	ENDC
@@ -2222,7 +2238,11 @@ AboutITextZ:
 	IFEQ	NO_REL30
 	IFEQ	NO_REL31
 	IFEQ	NO_REL32
+	IFEQ	NO_REL321
+    DC.B    'Version 3.2.1: z00p',0
+	ELSE
     DC.B    'Version 3.2: z00p',0
+	ENDC
 	ELSE
     DC.B    'Version 3.1: z00p',0
 	ENDC

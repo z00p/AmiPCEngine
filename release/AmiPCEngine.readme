@@ -27,6 +27,15 @@ what he started: all 6 sound channels with DDA samples, every sprite palette
 on an RTG screen, and full speed on an A1200 with a PiStorm. His
 v0.3 stays on Aminet as it is.
 
+New in 3.2.1
+------------
+Fixes for saves and for Insert. If Insert fails while a game is paused,
+the game keeps its own name and its own save file; before, its save
+could go into another game's file. A full disk no longer costs you the
+old backup RAM save, and no longer leaves part of a save state behind.
+Continue is greyed out if a failed Insert has left no game in memory.
+See CHANGES.txt.
+
 New in 3.2
 ----------
 AHI sound is now an option in the Sound menu of the AGA and RTG
@@ -190,8 +199,8 @@ Requirements
   with a PiStorm, a fast 68060 or similar. Tested on a PiStorm A1200.
 - RTG icon: Picasso96 and a 16-bit screen mode. Without them it falls
   back to the AGA screen.
-- RTG AHI icon: as RTG, and AHI 4.x or later with a driver (Emu68's
-  HDMI audio on a PiStorm, for example). Without AHI it plays on Paula.
+- For AHI sound (optional): AHI 4.x or later with a driver, for example
+  Emu68's HDMI audio on a PiStorm.
 - Without AGA (an A500 or A2000 with a PiStorm, for example): RTG only,
   Picasso96 and a 16-bit screen mode.
 
@@ -211,16 +220,17 @@ Limits
 Not all games work. A CD game's disc goes into RAM, so plenty of Fast
 RAM is needed. Not supported: SuperGrafx.
 Sound: 6 PSG channels on the Amiga's 4, the loudest three and a mix
-of the rest (the RTG AHI program: all six in stereo through AHI).
-Save states: HuCards only. Tested by us on an A1200 with a PiStorm
-(RTG, RTG AHI over HDMI, and AGA) and in WinUAE. Not tested on a real
-68060 card, ECS, or AHI drivers other than Emu68's HDMI.
+of the rest; with Output: AHI, all six in stereo. Tested by us on an
+A1200 with a PiStorm (RTG and AGA on Paula, and RTG with AHI over
+HDMI) and in WinUAE. Not tested on a real 68060 card, on ECS, with AHI
+on the AGA screen over HDMI, or with AHI drivers other than Emu68's
+HDMI and WinUAE's.
 The full list is in ReadMe.txt.
 
 Credits
 -------
 AmiPC-Engine by Juan Antonio Gomez Galvez (GUS Entertainment). Versions
-1.0 to 3.1 by z00p. Web and menu graphics: Multivac. CD32 pad reading:
+1.0 to 3.2.1 by z00p. Web and menu graphics: Multivac. CD32 pad reading:
 Afrotechmods / FAmiga. Thanks to Zener
 and Sandman, and to reassembler for his guidance and direction.
 

@@ -1215,6 +1215,12 @@ StWriteFile:
 	MOVE.L	D4,D1
 	MOVE.L	A0,D2
 	MOVE.L	D5,D3
+	IFNE	InsTest
+	TST.B	InsTFull
+	BEQ.S	.tw
+	LSR.L	#1,D3			; (test builds) the disk fills up half way
+.tw:
+	ENDC
 	JSR	-48(A6)			; Write
 	MOVE.L	D0,D3
 	MOVE.L	D4,D1
@@ -1349,26 +1355,38 @@ StSave:
 ; StPutSlot: A0 = a state, D0 = its length: written as StTmp (<name>.tmp), then put
 ; in the slot's place (StName, its old state deleted). D0 = 0: written.
 StPutSlot:
-	MOVEM.L	D1-D3/A0-A1/A6,-(SP)
-	MOVEM.L	D0/A0,-(SP)		; (kept for the direct write)
-	SF	StDirect
-	CLR.L	StRenErr
+	MOVEM.L	D1/A0-A3/A6,-(SP)
+	MOVE.L	D0,-(SP)
 	BSR	StDosGet
 	MOVE.L	#StDir,D1
 	JSR	-$78(A6)		; CreateDir (fails if it is there: fine)
 	MOVE.L	D0,D1
 	BEQ.S	.dirok
 	JSR	-$5A(A6)		; UnLock
-.dirok:	MOVEM.L	(SP),D0/A0
-	MOVE.L	#StTmp,D1
+.dirok:	MOVE.L	(SP)+,D0
+	MOVE.L	1*4(SP),A0
+	LEA	StTmp,A2
+	LEA	StName,A3
+	BSR.S	StPutFile
+	MOVEM.L	(SP)+,D1/A0-A3/A6
+	RTS
+
+; StPutFile (StPutSlot, Menu.asm:BramSave): A0 = the data, D0 = its length: written as A2 (a .tmp
+; name), then put in A3's place, whose old file stays until the new one is whole. D0 = 0: written.
+StPutFile:
+	MOVEM.L	D1-D3/A0-A1/A6,-(SP)
+	MOVEM.L	D0/A0,-(SP)		; (kept for the direct write)
+	SF	StDirect
+	CLR.L	StRenErr
+	MOVE.L	A2,D1
 	BSR	StWriteFile
-	BNE.S	.err
+	BNE.S	.part
 	BSR	StDosGet
-	MOVE.L	#StName,D1
-	JSR	-72(A6)			; DeleteFile (the slot's old state)
+	MOVE.L	A3,D1
+	JSR	-72(A6)			; DeleteFile (the old file)
 	MOVEQ	#StRenTries-1,D3
-.ren:	MOVE.L	#StTmp,D1
-	MOVE.L	#StName,D2
+.ren:	MOVE.L	A2,D1
+	MOVE.L	A3,D2
 	JSR	-78(A6)			; Rename
 	TST.L	D0
 	BNE.S	.ok
@@ -1378,15 +1396,18 @@ StPutSlot:
 	JSR	-198(A6)		; Delay 0.2 s: a network file system may still hold the deleted name
 	DBF	D3,.ren
 	MOVEM.L	(SP),D0/A0		; still refused: the state written under the slot's name itself
-	MOVE.L	#StName,D1
+	MOVE.L	A3,D1
 	BSR	StWriteFile
-	BNE.S	.err
+	BNE.S	.err			; (the .tmp stays: it is the only whole copy now)
 	BSR	StDosGet
-	MOVE.L	#StTmp,D1
+	MOVE.L	A2,D1
 	JSR	-72(A6)			; DeleteFile (the .tmp)
 	ST	StDirect
 .ok:	MOVEQ	#0,D0
 	BRA.S	.x
+.part:	BSR	StDosGet
+	MOVE.L	A2,D1
+	JSR	-72(A6)			; DeleteFile (a .tmp cut short: it holds the last of a full disk)
 .err:	MOVEQ	#1,D0
 .x:	ADDQ.L	#8,SP
 	MOVEM.L	(SP)+,D1-D3/A0-A1/A6
@@ -2234,6 +2255,10 @@ StMenuRun:
 	IFNE	MenuAuto
 	ST	MenuAutoDone		; the plain MenuAuto trips stay off
 	ENDC
+	IFNE	InsTest
+	BSR	InsTRun
+	BRA	.ret
+	ENDC
 	LEA	StMAuto,A0
 	LEA	FileNom,A1
 .cp:	MOVE.B	(A0)+,(A1)+
@@ -2369,6 +2394,196 @@ StMLogWrite:
 	LEA	StMLog,A0
 	MOVE.L	StMLogN,D0
 	BRA	StWriteFile
+
+	IFNE	InsTest
+; InsTRun: a step a line. Every Continue is a play stretch of MenuAuto frames; with BramPoke=1 it
+; ends in a backup RAM save. "bup" = the bytes in the file BramName names, "tmp" = in its .tmp.
+InsTIns:	MACRO			; \1 = the file: Insert it
+	LEA	\1,A0
+	BSR	InsTPut
+	ENDM
+InsTLog:	MACRO			; \1 = the step's text
+	BSR.S	.t\@
+	DC.B	\1,0
+	EVEN
+.t\@:	MOVE.L	(SP)+,A0
+	BSR	InsTStep
+	ENDM
+InsTRun:
+	InsTIns	InsTGood
+	JSR	PowerON
+	InsTLog	"1 game played"
+	InsTIns	InsTBad
+	InsTLog	"2 not a cartridge"
+	JSR	StSave2
+	JSR	Continue
+	InsTLog	"2 Continue"
+	InsTIns	InsTCue
+	InsTLog	"3 a disc with no BIN"
+	JSR	Continue
+	InsTLog	"3 Continue"
+	ST	InsTFull
+	JSR	Continue
+	InsTLog	"4 disk full, Continue"
+	JSR	StSave2
+	InsTLog	"4 disk full, Save state 2"
+	SF	InsTFull
+	JSR	Continue
+	InsTLog	"4 room again, Continue"
+	MOVE.L	#1,InsTRead
+	InsTIns	InsTGood2
+	CLR.L	InsTRead
+	InsTLog	"5 read error"
+	TST.L	BucCart
+	BNE.S	.live			; (3.2: Continue would run in freed memory)
+	JSR	Continue
+	InsTLog	"5 Continue"
+.live:	InsTIns	InsTDisc
+	JSR	PowerON
+	InsTLog	"6 Arcade Card disc played"
+	InsTIns	InsTBad
+	JSR	Continue
+	InsTLog	"6 not a cartridge, Continue"
+	InsTIns	InsTCue
+	InsTLog	"7 a disc with no BIN"
+	TST.L	BucCart
+	BNE.S	.live2			; (3.2: the CD game without its disc)
+	JSR	Continue
+	InsTLog	"7 Continue"
+.live2:	InsTIns	InsTGood
+	JSR	PowerON
+	InsTLog	"8 game played"
+	MOVE.L	#1,InsTRead
+	InsTIns	InsTDisc
+	CLR.L	InsTRead
+	InsTLog	"9 a disc, its System Card not read"
+	InsTIns	InsTDisc
+	JSR	PowerON
+	InsTLog	"10 the disc played"
+	MOVE.L	#InsTDone,D1
+	LEA	InsTDone,A0
+	MOVEQ	#4,D0
+	BRA	StWriteFile
+
+InsTPut:	LEA	FileNom,A1
+.cp:	MOVE.B	(A0)+,(A1)+
+	BNE.S	.cp
+	JSR	DisMouse
+	JMP	InsertLoad
+
+InsTStep:
+	MOVEM.L	D0-D3/A0-A3/A6,-(SP)
+	BSR	StMLogStr
+	MOVE.L	MainMenuWnd,-(SP)
+	JSR	StMenuSync		; as ControlLoop does before it waits
+	ADDQ.L	#4,SP
+	JSR	BramMkName
+	LEA	InsTx1,A0
+	BSR	StMLogStr
+	LEA	BramName,A0
+	BSR	StMLogStr
+	LEA	InsTx2,A0
+	BSR	StMLogStr
+	LEA	BramName,A0
+	BSR	InsTSize
+	LEA	InsTx3,A0
+	BSR	StMLogStr
+	LEA	BramName,A0
+	LEA	InsTNm,A1
+.c:	MOVE.B	(A0)+,(A1)+
+	BNE.S	.c
+	MOVE.L	#".tmp",-5(A1)
+	LEA	InsTNm,A0
+	BSR	InsTSize
+	LEA	InsTx4,A0
+	BSR	StMLogStr
+	JSR	StMkName		; the state's .tmp (slot 2)
+	LEA	StTmp,A0
+	BSR	InsTSize
+	LEA	InsTx5,A0
+	BSR	StMLogStr
+	MOVE.L	BucCart,D0
+	BSR	InsTHex
+	LEA	InsTx6,A0
+	BSR	StMLogStr
+	MOVEQ	#0,D0
+	MOVE.B	CdOn,D0
+	BSR	InsTHex
+	MOVE.L	CdMem,D0
+	BSR	InsTHex
+	MOVE.L	ArcRam,D0
+	BSR	InsTHex
+	MOVE.L	Regs+ArcSlot,D0
+	BSR	InsTHex
+	MOVE.L	Regs+ArcSlot+4,D0
+	BSR	InsTHex
+	LEA	InsTx7,A0
+	BSR	StMLogStr
+	MOVE.L	OnOffTAGS+4,D0		; 1 = Continue ghosted by the last GadsOnOff
+	BSR	InsTHex
+	LEA	InsTx8,A0
+	BSR	StMLogStr
+	MOVE.L	MainMenuText12+$C,A0
+	BSR	StMLogStr
+	LEA	StMsNl,A0
+	BSR	StMLogStr
+	MOVE.B	InsTFull,D3
+	SF	InsTFull
+	BSR	StMLogWrite
+	MOVE.B	D3,InsTFull
+	MOVEM.L	(SP)+,D0-D3/A0-A3/A6
+	RTS
+InsTSize:				; A0 = a file: its size (up to 8 KB) -> the log, -1 = none
+	MOVE.L	A0,D1
+	MOVE.L	_DosBase,A6
+	MOVE.L	#1005,D2
+	JSR	-30(A6)			; Open
+	MOVE.L	D0,D4
+	BEQ.S	.no
+	MOVE.L	D4,D1
+	MOVE.L	#InsTBuf,D2
+	MOVE.L	#8*1024,D3
+	JSR	-42(A6)			; Read
+	MOVE.L	D0,-(SP)
+	MOVE.L	D4,D1
+	JSR	-36(A6)			; Close
+	MOVE.L	(SP)+,D0
+	BRA.S	InsTHex
+.no:	MOVEQ	#-1,D0
+InsTHex:				; D0 -> " xxxxxxxx" in the log
+	MOVEM.L	D0-D2/A0-A1,-(SP)
+	LEA	InsTNum+1,A0
+	MOVEQ	#7,D2
+.h:	ROL.L	#4,D0
+	MOVEQ	#15,D1
+	AND.B	D0,D1
+	MOVE.B	(StDigits,D1.W),(A0)+
+	DBF	D2,.h
+	LEA	InsTNum,A0
+	BSR	StMLogStr
+	MOVEM.L	(SP)+,D0-D2/A0-A1
+	RTS
+InsTGood:	DC.B	"PCE:auto1.pce",0
+InsTGood2:	DC.B	"PCE:auto2.pce",0
+InsTBad:	DC.B	"PCE:InsBad.txt",0
+InsTCue:	DC.B	"PCE:InsBad.cue",0
+InsTDisc:	DC.B	"PCE:cd/dataonly/str-one.cue",0
+InsTDone:	DC.B	"PROGDIR:insdone.txt",0
+InsTNum:	DC.B	" 00000000",0
+InsTx1:	DC.B	" | ",0
+InsTx2:	DC.B	" bup",0
+InsTx3:	DC.B	" tmp",0
+InsTx4:	DC.B	" sttmp",0
+InsTx5:	DC.B	" | cart",0
+InsTx6:	DC.B	" cd",0
+InsTx7:	DC.B	" | ghost",0
+InsTx8:	DC.B	" | ",0
+InsTFull:	DC.B	0
+	CNOP	0,4
+InsTRead:	DC.L	0
+InsTNm:	DS.B	60
+InsTBuf:	DS.B	8*1024
+	ENDC
 	ENDC
 
 	IFNE	StDiag

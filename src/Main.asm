@@ -599,8 +599,14 @@ NO_REL30=0
 	IFND	NO_REL31	; 1 = 3.0 version texts
 NO_REL31=0
 	ENDC
+	IFND	NO_VBLPAD1	; 1 = on RTG the vblank interrupt reads the pad too, as up to 3.2 (LateStart reads it again)
+NO_VBLPAD1=0
+	ENDC
 	IFND	NO_REL32	; 1 = 3.1 version texts
 NO_REL32=0
+	ENDC
+	IFND	NO_REL321	; 1 = 3.2 version texts
+NO_REL321=0
 	ENDC
 	IFND	RTGCONS		; the default RTG colours, 1 = Console: through a colour matrix (less saturated, blue weaker, 2.7); 0 = straight RGB levels (2.6)
 RTGCONS=1
@@ -828,6 +834,9 @@ StPad=0
 	IFND	StDiag		; test builds: the States menu's rebuild -> PROGDIR:stdiag.txt
 StDiag=0
 	ENDC
+	IFND	InsTest		; StMenu + MenuAuto test builds: failed Inserts and failed writes, then Continue, step by step -> PROGDIR:stmenu.txt
+InsTest=0
+	ENDC
 	IFND	StMenu		; MenuAuto test builds: Insert PCE:auto1.pce, then the States menu's items in turn -> PROGDIR:stmenu.txt
 StMenu=0
 	ENDC
@@ -974,7 +983,11 @@ NF_Menu:
 	IFEQ	NO_REL30
 	IFEQ	NO_REL31
 	IFEQ	NO_REL32
+	IFEQ	NO_REL321
+	DC.B	"$VER:AmiPC-Engine Emulator v3.2.1 (25.12.26)",0,0
+	ELSE
 	DC.B	"$VER:AmiPC-Engine Emulator v3.2 (14.12.26)",0,0
+	ENDC
 	ELSE
 	DC.B	"$VER:AmiPC-Engine Emulator v3.1 (12.12.26)",0,0
 	ENDC
@@ -3822,12 +3835,26 @@ RtgVblMix:
 	BCS.S	.vs0
 .vs1:
 	ENDC
+	IFEQ	NO_VBLPAD1|NO_LATESTART|NO_RTG
+	TST.B	RtgOn			; RTG: LateStart reads the pad just before each PCE frame and
+	BNE.S	.noPad			; writes over this read (a CD32 pad's takes ~2.5% of a frame)
+	ENDC
 	JSR	([JoyControlRut.w,PC])
+	IFEQ	NO_VBLPAD1|NO_LATESTART|NO_RTG
+.noPad:
+	ENDC
 	BSR	MiraTeclado
 
 	LEA	Regs,A3
+	IFEQ	NO_VBLPAD1|NO_LATESTART|NO_RTG
+	TST.B	RtgOn
+	BNE.S	.noPad2
+	ENDC
 	MOVE.B	KeyX(A3),D1
 	OR.B	D1,JoyX(A3)
+	IFEQ	NO_VBLPAD1|NO_LATESTART|NO_RTG
+.noPad2:
+	ENDC
 	IFNE	AutoPress
 	IFNE	AutoPressHost
 	JSR	AutoPressBits		; the next unit's bits, sampled here as the real pad is

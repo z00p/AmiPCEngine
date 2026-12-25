@@ -2940,6 +2940,13 @@ CdInsert:
 	CMP.L	#'.cue',D0
 	BNE	.no
 	MOVEM.L	D1-D7/A1-A6,-(SP)
+	TST.B	CdOn			; a disc game in: its disc goes now (there's seldom RAM for two), so
+	BEQ.S	.noDisc			; there is no going on with it if the new one fails (Menu.asm:InsFail)
+	ST	InsGone
+	IFEQ	StOff
+	JSR	StForget
+	ENDC
+.noDisc:
 	BSR	CdFree
 	SF	CdOn
 	LEA	FileNom,A0		; the path, and the length of its folder part
@@ -3590,7 +3597,7 @@ CdBiosNames:
 	DC.B	0
 
 tErCdCue:	DC.B	"  Can't read this CUE sheet!  ",0
-tErCdFile:	DC.B	" A file of the CD isn't there!",0
+tErCdFile:	DC.B	"    A CD file is missing!     ",0
 tErCdRead:	DC.B	"  Can't read the CD image!    ",0
 tErCdMem:	DC.B	"  Not enough memory for CD!   ",0
 tErCdData:	DC.B	"  No data track on this CD!   ",0

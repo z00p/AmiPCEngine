@@ -339,7 +339,7 @@ Keyboard (always on, whatever the ports are set to)
 Joy-Control in the menu sets what is plugged into each port. Port 2
 is the joystick port, port 1 the mouse port (unplug the mouse, or
 leave port 1 on None). With port 1 on None, port 2 and the keyboard
-work the one PC Engine pad. With a pad set on both ports, the game
+both control the same PC Engine pad. With a pad set on both ports, the game
 sees a multitap with two pads: port 2 is player 1 (with the
 keyboard), port 1 is player 2. Two-player games such as Bomberman
 '94 and the VS modes of fighting games then have a pad each.
@@ -523,11 +523,12 @@ Known faults
          November, 2.3 on 18 November, 2.4 on 21 November, 2.5
          on 23 November, 2.5.1 on 26 November, 2.6 on 28
          November, 2.7 on 3 December, 3.0 on 10 December, 3.1 on
-         12 December and 3.2 on 14 December.
+         12 December, 3.2 on 14 December and 3.2.1 on 25
+         December.
 
 In short, the changes from v0.5: the HuC6280 timer, the right CPU
 speed, many game fixes, a new sound engine, an RTG screen and a faster
-CPU core. The list is in CHANGES.md.
+CPU core. The list is in CHANGES.txt.
 
 Juan's earlier Aminet packages were misc/emu/pcengine_01.lha and
 misc/emu/AmiPCEngine.lha; his v0.3, misc/emu/amipc-engine.lha,
@@ -537,7 +538,7 @@ replaced the latter in 2020 and stays on Aminet as it is.
 9. Credits
 ----------
   AmiPC-Engine           Juan Antonio Gomez Galvez (GUS Entertainment)
-  Versions 1.0 to 3.2    z00p
+  Versions 1.0 to 3.2.1  z00p
   Web and menu graphics  Multivac
   CD32 pad reading       Afrotechmods / FAmiga
   With thanks to         Zener and Sandman, and reassembler for his
@@ -554,7 +555,7 @@ PC Engine is a trademark of NEC and Hudson Soft, and TurboGrafx-16 of
 NEC. This program is not affiliated with or endorsed by them.
 
 AmiPCEngine is freeware by Juan Antonio Gomez Galvez (GUS
-Entertainment). Versions 1.0 to 3.2, by z00p, are community updates
+Entertainment). Versions 1.0 to 3.2.1, by z00p, are community updates
 made and published with his permission.
 
 Please report a game that misbehaves with its name, whether you used
