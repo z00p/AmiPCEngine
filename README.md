@@ -1,11 +1,11 @@
 # AmiPCEngine
 
-AmiPCEngine is a PC Engine / TurboGrafx-16 emulator for AGA Amigas, by
-Juan Antonio Gomez Galvez and z00p, written in 68020+ assembly. It plays HuCard
-games (`.pce` files) and CD-ROM games (a `.cue` with BIN or ISO
-files), and drives the Amiga's custom chips directly, or a
-Picasso96 (RTG) screen such as a PiStorm's HDMI output. Without AGA (an A500
-with a PiStorm, for example) it runs on RTG.
+AmiPCEngine is a PC Engine / TurboGrafx-16 and SuperGrafx emulator for AGA
+Amigas, by Juan Antonio Gomez Galvez and z00p, written in 68020+ assembly. It
+plays HuCard games (`.pce` and `.sgx` files) and CD-ROM games (a `.cue` with
+BIN or ISO files), and drives the Amiga's custom chips directly, or a Picasso96
+(RTG) screen such as a PiStorm's HDMI output. Without AGA (an A500 with a
+PiStorm, for example) it runs on RTG.
 
 No games are included. Bring HuCard images you may legally have.
 
@@ -47,7 +47,10 @@ the menu, keys and pads, and the limits.
 
 Tested by us on an A1200 with a PiStorm (RTG and AGA) and in WinUAE. Not
 tested on a real 68060 card. Not all games work. CD games need plenty of
-Fast RAM (the disc goes into RAM). Not supported: SuperGrafx.
+Fast RAM (the disc goes into RAM).
+
+SuperGrafx games are new in the 4.0 Preview, on RTG and AGA. On AGA we've played
+Aldynes and Darius Plus on a real Amiga, but haven't measured the speed.
 
 ## Building
 
@@ -71,7 +74,7 @@ Fast RAM (the disc goes into RAM). Not supported: SuperGrafx.
   default. The switch block is at the top of `src/Main.asm`. `-DDbgRows=1`
   draws timing rows at the top of the screen
   (see `docs/package/Debug rows.txt`).
-- Release package: `python tools/make_release.py --build --version 3.2.1`
+- Release package: `python tools/make_release.py --build --version "4.0 Preview"`
   builds the release binaries and stages the drawer; the archive is made with
   the Amiga's own `lha`.
 
@@ -79,7 +82,7 @@ Fast RAM (the disc goes into RAM). Not supported: SuperGrafx.
 
 | Path | What |
 |---|---|
-| `src/` | the source: `Main.asm` (start-up, screen, input), `AGC.asm` (the AGA picture in the PC Engine's colours), `CPU.asm` (HuC6280), `PCE.asm` (frame and line loop, VDC interrupts), `IO.asm` (I/O page: VDC, VCE, PSG, timer, pad), `VDP_AGA.asm` (AGA renderer), `RTG.asm` (RTG renderer), `PSG.asm` (sound on Paula), `PSGMix.asm` (the software mix), `AHI.asm` and `ahi/` (sound through AHI), `States.asm` (save states), `Menu.asm`, `GadToolsBox.asm` |
+| `src/` | the source: `Main.asm` (start-up, screen, input), `AGC.asm` (the AGA picture in the PC Engine's colours), `CPU.asm` (HuC6280), `PCE.asm` (frame and line loop, VDC interrupts), `IO.asm` (I/O page: VDC, VCE, PSG, timer, pad), `VDP_AGA.asm` (AGA renderer), `RTG.asm` (RTG renderer), `Sgx.asm` and `SgxRtg.asm` (the SuperGrafx), `PSG.asm` (sound on Paula), `PSGMix.asm` (the software mix), `AHI.asm` and `ahi/` (sound through AHI), `States.asm` (save states), `Menu.asm`, `GadToolsBox.asm` |
 | `docs/package/` | the ReadMe that goes in the archive |
 | `docs/shots/` | screenshots |
 | `tools/` | `make_release.py`: builds the release binary and stages the drawer |
@@ -88,7 +91,7 @@ Fast RAM (the disc goes into RAM). Not supported: SuperGrafx.
 ## Credit
 
 - **AmiPCEngine:** Juan Antonio Gomez Galvez (GUS Entertainment).
-- **Versions 1.0 to 3.2.1:** z00p.
+- **Versions 1.0 to 4.0:** z00p.
 - **Web and menu graphics:** Multivac.
 - **CD32 pad reading:** Afrotechmods / FAmiga.
 - **Thanks:** Zener and Sandman, and reassembler for his guidance and direction.
@@ -96,7 +99,7 @@ Fast RAM (the disc goes into RAM). Not supported: SuperGrafx.
 
 ## Licence
 
-AmiPCEngine is freeware by Juan Antonio Gomez Galvez. Versions 1.0 to 3.2.1, by
+AmiPCEngine is freeware by Juan Antonio Gomez Galvez. Versions 1.0 to 4.0, by
 z00p, are community updates made and published with his permission. See [NOTICE.md](NOTICE.md).
 
 ## Trademarks

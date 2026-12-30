@@ -551,7 +551,7 @@ ImprHelpJoy:
 ; ------------------------------------------
 
 ImpError:
-	IFNE	InsTest
+	IFNE	InsTest|ConTest
 	JMP	StMLogMsg		; (test builds) into the log, no window
 	ENDC
 	MOVE.L	A0,ImpErrorText0+$C
@@ -618,6 +618,13 @@ ContinueCon:
 	LEA	tErNoCartucho(PC),A0
 	TST.L	BucCart(PC)
 	BEQ	ImpError
+	IFEQ	NO_SGX
+	JSR	SgxMem			; a SuperGrafx game: memory for the second VDC, or no start
+	BNE.S	.sgx
+	LEA	tErSgxMem,A0
+	BRA	ImpError
+.sgx:
+	ENDC
 
 
 	SF	DesborPILA			; *\*\*  POR QUITAR  */*/*
@@ -654,7 +661,11 @@ ContinueCon:
 	TST.B	$0F(A5)			; Frecuencia pantalla.
 	BNE.S	NoEsNTSC
 	MOVE.W	#$20,D1
-NoEsNTSC:MOVE.W	D1,$DFF1DC
+NoEsNTSC:
+	IFEQ	NO_MENUMID
+	BSR	MenuPlace
+	ENDC
+	MOVE.W	D1,$DFF1DC
 	IFEQ	NO_NTSCRATE
 	MOVE.W	D1,BeamMode		; (CongelaAMIGA: BeamSet)
 	ENDC
@@ -753,6 +764,9 @@ Eject:
 	lea	MainMenuText9,a1
 	TallITextM
 EjNoHayCart:
+	IFEQ	NO_SGX
+	JSR	SgxShow			; the console ghosted
+	ENDC
 
 	LEA	MainMenuGadgets+(GD_Continue*4),A0
 	MOVE.L	MainMenuWnd,A1
@@ -1038,6 +1052,9 @@ InsNomCd:
 	ENDC
 	IFEQ	NO_MENU2|NO_BRAMSAVE
 	BSR	BramFind		; the Backup RAM text: is there a save for this game?
+	ENDC
+	IFEQ	NO_SGX
+	JSR	SgxInserted		; the console: PC Engine or SuperGrafx
 	ENDC
 
 	move.l  _IntuitionBase,a6
@@ -2808,6 +2825,134 @@ BufPrefs:
 
 
 ; -----------------------------------
+	IFEQ	NO_MENUMID
+; -----------------------------------
+; The native menu screen (640x212) in the middle of what the chipset shows; its border has the screen's colour 0, so
+; that area can be seen: hires pixels -71 to 684, lines 26-311 at 50 Hz, 22-261 at 60 Hz, the screen opens on line 44.
+; The same place in the other emulators' AGA menus. A menu on an RTG screen stays.
+; MenuPlace: Power ON / Continue, before BEAMCON0 changes; D1.W = its new value (0 = 60 Hz): the menu comes back at the
+; game's rate. Done here, not on the way back: moving a screen makes the OS set BEAMCON0 to the screen's own mode.
+; MenuPlaceNew: the screen has just opened; the rate comes from the beam. Both keep all registers.
+MENUX = -14
+MENUY60 = -8
+MENUY50 = 19
+	CNOP	0,4
+MenuPlaceNew:
+	MOVEM.L	D0-D4/A0-A1/A6,-(SP)
+	IFEQ	NO_RTG
+	TST.B	RtgMenuOn
+	BNE.S	.x
+	ENDC
+	BSR	MenuWait		; the new screen's mode is on
+	MOVEQ	#0,D1			; the highest beam line of 5 fields
+	MOVEQ	#0,D2			; the line before
+	MOVEQ	#5,D3
+	MOVE.L	#1000000,D4		; (no beam: give up)
+.p:	MOVE.L	$DFF004,D0
+	LSR.L	#8,D0
+	AND.W	#$1FF,D0
+	CMP.W	D1,D0
+	BLS.S	.m
+	MOVE.W	D0,D1
+.m:	CMP.W	D2,D0
+	BCC.S	.s
+	SUBQ.W	#1,D3
+.s:	MOVE.W	D0,D2
+	SUBQ.L	#1,D4
+	BEQ.S	.e
+	TST.W	D3
+	BNE.S	.p
+.e:	CMP.W	#270,D1
+	SCC	D1
+	EXT.W	D1			; 0 = 60 Hz
+	BSR	MenuPlace
+.x:	MOVEM.L	(SP)+,D0-D4/A0-A1/A6
+	RTS
+
+; D2 = the menu's line at 50 Hz: MENUY50, but 0 while another chipset screen (an AGA Workbench) is open: it would show in
+; the lines left free above the menu. Changes D0-D1/A0-A1 only (and D2).
+MenuBehind:
+	MOVEM.L	D3/A2-A3/A6,-(SP)
+	MOVEQ	#0,D2
+	LEA	MenuGfxN(PC),A1
+	MOVEQ	#39,D0
+	MOVE.L	4.W,A6
+	JSR	-552(A6)		; OpenLibrary
+	TST.L	D0
+	BEQ.S	.x
+	MOVE.L	D0,A3
+	MOVE.L	_IntuitionBase,A6
+	MOVEQ	#0,D0
+	JSR	-414(A6)		; LockIBase
+	MOVE.L	D0,D3
+	MOVEQ	#MENUY50,D2
+	MOVE.L	60(A6),A2		; ib_FirstScreen
+	MOVE.L	A3,A6
+.s:	MOVE.L	A2,D0
+	BEQ.S	.e
+	CMP.L	Scr,D0
+	BEQ.S	.n
+	LEA	44(A2),A0		; sc_ViewPort
+	JSR	-792(A6)		; GetVPModeID
+	CMP.L	#$00100000,D0		; the chipset's modes are below, the graphics cards' above
+	BCC.S	.n
+	MOVEQ	#0,D2
+	BRA.S	.e
+.n:	MOVE.L	(A2),A2			; sc_NextScreen
+	BRA.S	.s
+.e:	MOVE.L	D3,A0
+	MOVE.L	_IntuitionBase,A6
+	JSR	-420(A6)		; UnlockIBase
+	MOVE.L	A3,A1
+	MOVE.L	4.W,A6
+	JSR	-414(A6)		; CloseLibrary
+.x:	MOVEM.L	(SP)+,D3/A2-A3/A6
+	RTS
+MenuGfxN:
+	DC.B	"graphics.library",0
+	CNOP	0,4
+
+MenuWait:				; 80 ms
+	MOVE.L	_DosBase,A6
+	MOVEQ	#4,D1
+	JMP	-198(A6)		; Delay
+
+	CNOP	0,4
+MenuPlace:
+	MOVEM.L	D0-D4/A0-A1/A6,-(SP)
+	IFEQ	NO_RTG
+	TST.B	RtgMenuOn
+	BNE.S	.x
+	TST.B	RtgWant			; an RTG game: the OS brings the menu back at 50 Hz
+	BEQ.S	.aga
+	MOVEQ	#$20,D1
+.aga:
+	ENDC
+	MOVEQ	#MENUY60,D2
+	TST.W	D1
+	BEQ.S	.y
+	BSR	MenuBehind
+.y:	MOVE.L	Scr,D0
+	BEQ.S	.x
+	MOVE.L	D0,A0
+	CMP.W	10(A0),D2		; sc_TopEdge
+	BNE.S	.go
+	CMP.W	#MENUX,8(A0)		; sc_LeftEdge
+	BEQ.S	.x
+.go:
+	MOVE.L	_IntuitionBase,A6
+	CMP.W	#39,20(A6)		; ScreenPosition: V39
+	BCS.S	.x
+	MOVEQ	#1+4,D0			; SPOS_ABSOLUTE, SPOS_FORCEDRAG (off the top and the left: needs the SA_DClip of ScreenTags)
+	MOVEQ	#MENUX,D1
+	MOVEQ	#0,D3
+	MOVEQ	#0,D4
+	JSR	-792(A6)		; ScreenPosition
+	BSR	MenuWait		; the move (and the OS's BEAMCON0) done before the caller's own
+.x:	MOVEM.L	(SP)+,D0-D4/A0-A1/A6
+	RTS
+	ENDC
+
 ; -----------------------------------
 	CNOP	0,4
 SETPAL:
@@ -3997,6 +4142,9 @@ MainMenuPunts:
 	DC.L	GD_HelpPage,HelpPage
 	IFEQ	NO_MENU2
 	DC.L	GD_JoyPort,ImpJoyType
+	IFEQ	NO_SGX
+	DC.L	GD_Console,SgxSel
+	ENDC
 	IFEQ	DispOff
 	DC.L	GD_INTER,DispSel
 	IFEQ	ScanOff
@@ -4012,6 +4160,9 @@ MainMenuValues:
 	IFEQ	NO_MENU2
 	DC.W	GD_INTER,0
 	DC.W	GD_Refresh,0
+	IFEQ	NO_SGX
+	DC.W	GD_Console,0
+	ENDC
 	ENDC
 	DC.W	-1,-1
 

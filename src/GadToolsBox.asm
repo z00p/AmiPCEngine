@@ -68,6 +68,9 @@ GD_INTER                               EQU    6	; Display: AGA / RTG
 GD_Insert                              EQU    7
 GD_JoyType                             EQU    8	; port 2's pad
 GD_JoyPort                             EQU    9	; port 1's pad
+	IFEQ	NO_SGX
+GD_Console                             EQU    10	; PC Engine / SuperGrafx (Sgx.asm)
+	ENDC
 
 	ENDC
 GD_HPcontinue                          EQU    0
@@ -97,7 +100,11 @@ GD_Econtinue                           EQU    0
 	IFNE	NO_MENU2
 MainMenu_CNT    EQU    14
 	ELSE
+	IFEQ	NO_SGX
+MainMenu_CNT    EQU    11
+	ELSE
 MainMenu_CNT    EQU    10
+	ENDC
 	ENDC
 HelpPage_CNT    EQU    1
 About_CNT    EQU    2
@@ -269,6 +276,9 @@ MainMenuGTypes:
     DC.W    1
     DC.W    7
     DC.W    7
+	IFEQ	NO_SGX
+    DC.W    7
+	ENDC
 
 	ENDC
 HelpPageGTypes:
@@ -403,6 +413,12 @@ MainMenuNGads:
     DC.L    Port1Text,0
     DC.W    GD_JoyPort
     DC.L    $0021,0,0
+	IFEQ	NO_SGX
+    DC.W    188,112,146,13
+    DC.L    0,0
+    DC.W    GD_Console
+    DC.L    0,0,0
+	ENDC
 
 	ENDC
 HelpPageNGads:
@@ -553,6 +569,12 @@ MainMenuGTags:
     DC.L    $8008000E,PortLabels
     DC.L    $8008000F,0
     DC.L    $00000000
+	IFEQ	NO_SGX
+    DC.L    $8008000E,ConLabels
+    DC.L    $8008000F,0
+    DC.L    $8003000E,1
+    DC.L    $00000000
+	ENDC
 
 	ENDC
 VelozFormat:
@@ -804,6 +826,10 @@ ScanLabels:
 	DC.L	0
 DispLabels:
 	DC.L	DispLab0,DispLab1,0
+	IFEQ	NO_SGX
+ConLabels:
+	DC.L	ConLab0,ConLab1,0
+	ENDC
 PortLabels:
 	IFEQ	NO_SIX
 	DC.L	PortLab0,PortLab1,PortLab5,PortLab6	; the four types (Main.asm PadPrg1)
@@ -823,6 +849,10 @@ ScanLab5:	DC.B	'Blended light',0
 ScanLab6:	DC.B	'Blended strong',0
 DispLab0:	DC.B	'AGA',0
 DispLab1:	DC.B	'RTG',0
+	IFEQ	NO_SGX
+ConLab0:	DC.B	'PC Engine',0
+ConLab1:	DC.B	'SuperGrafx',0
+	ENDC
 PortLab0:	DC.B	'None',0
 PortLab1:	DC.B	'Joystick',0
 PortLab2:	DC.B	'CD32 Joypad',0
@@ -908,7 +938,11 @@ MainMenuWTitle:
 	IFEQ	NO_REL31
 	IFEQ	NO_REL32
 	IFEQ	NO_REL321
+	IFEQ	NO_REL40
+    DC.B    'AmiPC-Engine Emulator v4.0 Preview'
+	ELSE
     DC.B    'AmiPC-Engine Emulator v3.2.1'
+	ENDC
 	ELSE
     DC.B    'AmiPC-Engine Emulator v3.2'
 	ENDC
@@ -979,7 +1013,11 @@ MainMenuWTitle:
 	IFEQ	NO_REL31
 	IFEQ	NO_REL32
 	IFEQ	NO_REL321
+	IFEQ	NO_REL40
+    DC.B    'AmiPC-Engine Emulator v4.0 Preview'
+	ELSE
     DC.B    'AmiPC-Engine Emulator v3.2.1'
+	ENDC
 	ELSE
     DC.B    'AmiPC-Engine Emulator v3.2'
 	ENDC
@@ -1751,7 +1789,11 @@ AboutTextZ:
     DC.B    6,0
     DC.B    $00
     DC.B    0
+	IFEQ	NO_REL40
+    DC.W    62,AbYz
+	ELSE
     DC.W    74,AbYz
+	ENDC
     DC.L    topaz8
     DC.L    AboutITextZ
 	ENDC
@@ -2105,7 +2147,11 @@ AboutIText0:
 	IFEQ	NO_REL31
 	IFEQ	NO_REL32
 	IFEQ	NO_REL321
+	IFEQ	NO_REL40
+    DC.B    'AmiPC-Engine Emulator v4.0 Preview',0
+	ELSE
     DC.B    'AmiPC-Engine Emulator v3.2.1',0
+	ENDC
 	ELSE
     DC.B    'AmiPC-Engine Emulator v3.2',0
 	ENDC
@@ -2172,7 +2218,11 @@ AboutIText1:
 	IFEQ	NO_REL31
 	IFEQ	NO_REL32
 	IFEQ	NO_REL321
+	IFEQ	NO_REL40
+    DC.B    '(30 December 2026)',0
+	ELSE
     DC.B    '(25 December 2026)',0
+	ENDC
 	ELSE
     DC.B    '(14 December 2026)',0
 	ENDC
@@ -2239,7 +2289,11 @@ AboutITextZ:
 	IFEQ	NO_REL31
 	IFEQ	NO_REL32
 	IFEQ	NO_REL321
+	IFEQ	NO_REL40
+    DC.B    'Version 4.0 Preview: z00p',0
+	ELSE
     DC.B    'Version 3.2.1: z00p',0
+	ENDC
 	ELSE
     DC.B    'Version 3.2: z00p',0
 	ENDC
@@ -3208,8 +3262,19 @@ ScreenTags:
     DC.L    $80000032,$00029000
     DC.L    $8000003A,DriPens
     DC.L    $80000028,SCT
+	IFEQ	NO_MENUMID
+MenuClipT:
+	DC.L	$80000033,MenuClip	; SA_DClip: without it the OS clamps ScreenPosition at 0,0 (TAG_IGNORE for an RTG menu)
+MenuDragT:
+	DC.L	$8000003E,0		; SA_Draggable FALSE: with a draggable screen the OS puts a negative place back to 0 while
+					; the menu bar is open (the picture jumped); ScreenPosition's SPOS_FORCEDRAG still moves it
+	ENDC
     DC.L    $00000000
 
+	IFEQ	NO_MENUMID
+MenuClip:
+	DC.W	-60,-40,699,300
+	ENDC
 SCT:
     DC.B    'AmiPC-Engine Emulator Screen.',0
     CNOP    0,2
@@ -3217,12 +3282,26 @@ SCT:
 SetupScreen
     movem.l d1-d3/a0-a2/a6,-(sp)
     move.l  _IntuitionBase,a6
+	IFEQ	NO_MENUMID
+	move.l	#$80000033,MenuClipT
+	move.l	#$8000003E,MenuDragT
+	IFEQ	NO_RTG
+	tst.b	RtgMenuOn
+	beq.s	.clip
+	move.l	#1,MenuClipT		; TAG_IGNORE
+	move.l	#1,MenuDragT
+.clip:
+	ENDC
+	ENDC
     suba.l  a0,a0
     lea.l   ScreenTags,a1
     jsr     OpenScreenTagList(a6)
     move.l  d0,Scr
     tst.l   d0
     beq     SError
+	IFEQ	NO_MENUMID
+	jsr	MenuPlaceNew
+	ENDC
     move.l  Scr,a0
     move.l  _GadToolsBase,a6
     lea.l   TD,a1
@@ -3455,7 +3534,11 @@ MainMenuRender:
     add.w   d4,d0
     move.w  #112,d1
     add.w   d5,d1
+	IFEQ	NO_SGX
+    move.w  #58,d2
+	ELSE
     move.w  #208,d2
+	ENDC
     move.w  #13,d3
     TallBevelM
     move.l  a2,a0

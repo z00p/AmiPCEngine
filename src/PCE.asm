@@ -49,11 +49,135 @@ PCE_SetCardtridge:
 	RTS
 
 
+; LOOPBSR routine,x<loop>: BSR; from the SuperGrafx's loop (S), which is too far away for that, JSR
+LOOPBSR:	MACRO
+	IFC	"\2","xS"
+	JSR	\1
+	ELSE
+	BSR	\1
+	ENDC
+	ENDM
+
+; VDCLINE loop,vdc: a VDC's raster IRQ, vblank and SAT DMA end at the start of a line (vdc = 2: the SuperGrafx's
+; second one). PCELOOP: the frame loop; PCELOOP S (Sgx.asm) is the SuperGrafx's, with both VDCs.
+VDCLINE:	MACRO
+; RasterInt check
+	BTST	#2,VDP_Regs\2+1+(5*2)	; (Están invertidos)
+	BEQ.S	noRasterInt\@
+	MOVE.W	VDP_Regs\2+(6*2),D2
+	sub.W	#64,D2
+	AND.W	#$03FF,D2
+	CMP.W	D0,D2
+	BNE.S	noRasterInt\@
+	OR.B	#STATUS_RASTER_INT,Status\2(A3)
+	OR.B	#IRQ1_INT,IRQ_Pending(A3)
+	IFEQ	NO_VDLATE|NO_VDCDMA
+	MOVE.W	D0,RrLine\2
+	ENDC
+noRasterInt\@:
+
+
+; vBlankInt check
+	IFEQ	NO_VDCDMA
+	MOVE.W	VDP_Regs\2+($0D*2),D2	; vblank after the last display line: VDW + 1
+	AND.W	#$01FF,D2
+	ADDQ.W	#1,D2
+	CMP.W	#128,D2			; R0D not set yet or past the frame: line 251
+	BCS.S	.vdOld
+	CMP.W	#263,D2
+	BCS.S	.vdCmp
+.vdOld:	MOVE.W	#(240+11),D2
+.vdCmp:	MOVE.W	D2,VblLine\2
+	CMP.W	D2,D0
+	IFEQ	NO_VDLATE
+; RCR on the vblank line: the raster IRQ comes first, the vblank later in that line, as two IRQs
+; (fumobinning's handler looks at RR and, only without it, at VD). One line on: the next PCE line.
+	BEQ.S	.vdNow
+	CMP.W	VdLate\2,D0
+	BNE.S	.vdNo
+	MOVE.W	#-1,VdLate\2
+	BRA.S	.vdRun
+.vdNow:	CMP.W	RrLine\2,D0
+	BNE.S	.vdRun
+	MOVE.W	#-1,RrLine\2
+	IFEQ	NO_VDMID
+	ST	VdMid\2			; VD part way into this line, after the RR's IRQ (below)
+	ELSE
+	ADDQ.W	#1,D2
+	MOVE.W	D2,VdLate\2
+	ENDC
+	BRA.S	.vdNo
+.vdRun:
+	ELSE
+	BNE.S	.vdNo
+	ENDC
+	LOOPBSR	VdcVblank\2,x\1
+.vdNo:	TST.B	SatbWait\2		; the SAT DMA ends a few lines into the vblank
+	BEQ.S	noVblankInt\@
+	SUBQ.B	#1,SatbWait\2
+	BNE.S	noVblankInt\@
+	BTST	#0,VDP_Regs\2+1+($0F*2)
+	BEQ.S	noVblankInt\@
+	OR.B	#$08,Status\2(A3)
+	OR.B	#IRQ1_INT,IRQ_Pending(A3)
+	ELSE
+	BTST	#3,VDP_Regs\2+1+(5*2)	; (Están invertidos)
+	BEQ.S	noVblankInt\@
+	IFEQ	NO_VBLLINE
+	MOVE.W	VDP_Regs\2+($0D*2),D2	; vblank after the last display line: VDW + 1
+	AND.W	#$01FF,D2		; (as Mesen: R-Type 240, HuCNoid/Atlantean 224)
+	ADDQ.W	#1,D2
+	CMP.W	#128,D2			; R0D not set yet or past the frame: line 251 as before
+	BCS.S	.vbOld
+	CMP.W	#263,D2
+	BCS.S	.vbCmp
+.vbOld:	MOVE.W	#(240+11),D2
+.vbCmp:	CMP.W	D2,D0			; vBlank Interrupt?
+	BNE	noVblankInt\@
+	ELSE
+	CMP.W	#(240+11),D0		; vBlank Interrupt?
+	BNE.S	noVblankInt\@
+	ENDC
+	OR.B	#STATUS_VBLANK_INT,Status\2(A3)
+	OR.B	#IRQ1_INT,IRQ_Pending(A3)
+
+	IFEQ	NO_SATBWRAP
+	MOVEM.L	D0/D1/A0/A1,-(SP)	; SAT from VRAM word SATB on, wrapping at
+	lea	VRAM\2,A0			; the end of VRAM as the VDC does
+	move.w	VDP_Regs\2+($13*2),d1
+	lea	SpriteCoor\2,A1
+	move.w	#(256)-1,D0
+.loopw:
+	and.w	#$7FFF,d1
+	move.w	(a0,d1.w*2),(a1)+
+	addq.w	#1,d1
+	dbf	d0,.loopw
+	MOVEM.L	(SP)+,D0/D1/A0/A1
+	ELSE
+	MOVEM.L	D0/A0/A1,-(SP)
+
+	lea	VRAM\2,A0
+	add.w	VDP_Regs\2+($13*2),A0
+	add.w	VDP_Regs\2+($13*2),A0
+	lea	SpriteCoor\2,A1
+	move.w	#(64)-1,D0
+.loop:
+	move.l	(A0)+,(A1)+
+	move.l	(A0)+,(A1)+
+	dbf	d0,.loop
+
+	MOVEM.L	(SP)+,D0/A0/A1
+	ENDC
+	ENDC
+noVblankInt\@:
+	ENDM
+
+PCELOOP:	MACRO
 	IFEQ	NO_VBLUNIT|NO_VDCDMA
 ; PCE_FrameTop: line 0 of a PCE frame, in the middle of an emulated frame that
 ; began at the last vblank line. What the vblank lines wrote before this is the
 ; state the frame starts with, so the line logs start again here. D0/D1 kept.
-PCE_FrameTop:
+PCE_FrameTop\1:
 	IFEQ	NO_SATLAG
 	MOVEM.L	D2/A0/A1,-(SP)		; the SAT this frame shows: the one DMA'd at the last vblank
 	LEA	SpriteCoor,A0
@@ -99,24 +223,29 @@ PCE_FrameTop:
 	ENDC
 	ENDC
 	MOVEQ	#0,D1			; (not 7: a full entry)
-	bsr	logScrollXY
+	LOOPBSR	logScrollXY,x\1
+	IFC	"\1","S"
+	JSR	SgxFrameTop
+	ENDC
 	MOVEM.L	(SP)+,D0-D4/A0
 	RTS
+	IFC	"\1",""
 UnitStart:	DC.W	0		; first line of the next emulated frame
 UnitLine:	DC.W	0		; lines run in this one (DDA samples by line)
 UnitWrapped:	DC.B	0		; line 0 passed in this one
 	EVEN
 	ENDC
+	ENDC
 
-PCE_Start:
+PCE_Start\1:
 	IFEQ	NO_VBLUNIT|NO_VDCDMA
 	MOVE.W	UnitStart,D0		; on from the line after the last frame's (the PCE vblank line)
 	MOVE.L	#263+64-1,D1		; at most: the frame ends at the vblank line after line 0
 	SF	UnitWrapped
 	CLR.W	UnitLine
 	TST.W	D0
-	BNE.S	PCE_StaBuc
-	BSR	PCE_FrameTop
+	BNE.S	PCE_StaBuc\1
+	BSR	PCE_FrameTop\1
 	ELSE
 
 	MOVEQ.L	#0,D0
@@ -138,12 +267,12 @@ PCE_Start:
 	bsr	logScrollXY
 
 	ENDC
-PCE_StaBuc:
+PCE_StaBuc\1:
 	IFEQ	NO_VBLUNIT|NO_VDCDMA
 	CMP.W	#263,D0
 	BCS.S	.vuIn
 	MOVEQ	#0,D0
-	BSR	PCE_FrameTop		; line 0 of the next PCE frame
+	BSR	PCE_FrameTop\1		; line 0 of the next PCE frame
 .vuIn:
 	ENDC
 	MOVEM.W	D0/D1,-(SP)
@@ -151,115 +280,15 @@ PCE_StaBuc:
 	move.w	d0,ScanLine(A3)
 
 
-; RasterInt check
-	BTST	#2,VDP_Regs+1+(5*2)	; (Están invertidos)
-	BEQ.S	noRasterInt
-	MOVE.W	VDP_Regs+(6*2),D2
-	sub.W	#64,D2
-	AND.W	#$03FF,D2
-	CMP.W	D0,D2
-	BNE.S	noRasterInt
-	OR.B	#STATUS_RASTER_INT,Status(A3)
-	OR.B	#IRQ1_INT,IRQ_Pending(A3)
-	IFEQ	NO_VDLATE|NO_VDCDMA
-	MOVE.W	D0,RrLine
-	ENDC
-noRasterInt:
-
-
-; vBlankInt check
-	IFEQ	NO_VDCDMA
-	MOVE.W	VDP_Regs+($0D*2),D2	; vblank after the last display line: VDW + 1
-	AND.W	#$01FF,D2
-	ADDQ.W	#1,D2
-	CMP.W	#128,D2			; R0D not set yet or past the frame: line 251
-	BCS.S	.vdOld
-	CMP.W	#263,D2
-	BCS.S	.vdCmp
-.vdOld:	MOVE.W	#(240+11),D2
-.vdCmp:	MOVE.W	D2,VblLine
-	CMP.W	D2,D0
-	IFEQ	NO_VDLATE
-; RCR on the vblank line: the raster IRQ comes first, the vblank later in that line, as two IRQs
-; (fumobinning's handler looks at RR and, only without it, at VD). One line on: the next PCE line.
-	BEQ.S	.vdNow
-	CMP.W	VdLate,D0
-	BNE.S	.vdNo
-	MOVE.W	#-1,VdLate
-	BRA.S	.vdRun
-.vdNow:	CMP.W	RrLine,D0
-	BNE.S	.vdRun
-	MOVE.W	#-1,RrLine
-	IFEQ	NO_VDMID
-	ST	VdMid			; VD part way into this line, after the RR's IRQ (below)
+	IFC	"\1","S"
+	VDCLINE	S
 	ELSE
-	ADDQ.W	#1,D2
-	MOVE.W	D2,VdLate
+	VDCLINE	P
 	ENDC
-	BRA.S	.vdNo
-.vdRun:
-	ELSE
-	BNE.S	.vdNo
+	IFC	"\1","S"
+	VDCLINE	S,2
+	JSR	SgxLine			; sprite overflow, and IRQ1 as long as either VDC asks
 	ENDC
-	BSR	VdcVblank
-.vdNo:	TST.B	SatbWait		; the SAT DMA ends a few lines into the vblank
-	BEQ.S	noVblankInt
-	SUBQ.B	#1,SatbWait
-	BNE.S	noVblankInt
-	BTST	#0,VDP_Regs+1+($0F*2)
-	BEQ.S	noVblankInt
-	OR.B	#$08,Status(A3)
-	OR.B	#IRQ1_INT,IRQ_Pending(A3)
-	ELSE
-	BTST	#3,VDP_Regs+1+(5*2)	; (Están invertidos)
-	BEQ.S	noVblankInt
-	IFEQ	NO_VBLLINE
-	MOVE.W	VDP_Regs+($0D*2),D2	; vblank after the last display line: VDW + 1
-	AND.W	#$01FF,D2		; (as Mesen: R-Type 240, HuCNoid/Atlantean 224)
-	ADDQ.W	#1,D2
-	CMP.W	#128,D2			; R0D not set yet or past the frame: line 251 as before
-	BCS.S	.vbOld
-	CMP.W	#263,D2
-	BCS.S	.vbCmp
-.vbOld:	MOVE.W	#(240+11),D2
-.vbCmp:	CMP.W	D2,D0			; vBlank Interrupt?
-	BNE	noVblankInt
-	ELSE
-	CMP.W	#(240+11),D0		; vBlank Interrupt?
-	BNE.S	noVblankInt
-	ENDC
-	OR.B	#STATUS_VBLANK_INT,Status(A3)
-	OR.B	#IRQ1_INT,IRQ_Pending(A3)
-
-	IFEQ	NO_SATBWRAP
-	MOVEM.L	D0/D1/A0/A1,-(SP)	; SAT from VRAM word SATB on, wrapping at
-	lea	VRAM,A0			; the end of VRAM as the VDC does
-	move.w	VDP_Regs+($13*2),d1
-	lea	SpriteCoor,A1
-	move.w	#(256)-1,D0
-.loopw:
-	and.w	#$7FFF,d1
-	move.w	(a0,d1.w*2),(a1)+
-	addq.w	#1,d1
-	dbf	d0,.loopw
-	MOVEM.L	(SP)+,D0/D1/A0/A1
-	ELSE
-	MOVEM.L	D0/A0/A1,-(SP)
-
-	lea	VRAM,A0
-	add.w	VDP_Regs+($13*2),A0
-	add.w	VDP_Regs+($13*2),A0
-	lea	SpriteCoor,A1
-	move.w	#(64)-1,D0
-.loop:
-	move.l	(A0)+,(A1)+
-	move.l	(A0)+,(A1)+
-	dbf	d0,.loop
-
-	MOVEM.L	(SP)+,D0/A0/A1
-	ENDC
-	ENDC
-noVblankInt:
 
 
 
@@ -299,47 +328,60 @@ noVblankInt:
 ; RR and VD on one line: Mesen raises VD about 190 CPU cycles after the RR (raster IRQ at hclock
 ; ~1190, VD at ~396 of the next line), so the RR's handler runs first and VD is an IRQ of its own
 ; (Power Tennis: RR on every line, the handler takes the RR path whenever RR is set).
+	IFC	"\1","S"
+	MOVE.B	VdMid,D1
+	OR.B	VdMid2,D1
+	ELSE
 	TST.B	VdMid
+	ENDC
 	BEQ.S	.noMid
 	SUB.W	#455-190,D0		; the cycles before VD (fewer after a block transfer)
 	BLS.S	.midNow
-	BSR	CPU_Loop
+	LOOPBSR	CPU_Loop,x\1
 	IFEQ	NO_CLIDELAY
 .midCli:
 	MOVE.W	CliRest,D0
 	BEQ.S	.midNow
 	CLR.W	CliRest
-	BSR	CPU_Loop
+	LOOPBSR	CPU_Loop,x\1
 	BRA.S	.midCli
 	ENDC
 .midNow:
+	IFC	"\1","S"
+	JSR	SgxMidVbl
+	ELSE
 	CLR.B	VdMid
 	BSR	VdcVblank
+	ENDC
 	MOVE.W	#455-190,D0
 .noMid:
 	ENDC
-	BSR	CPU_Loop
+	LOOPBSR	CPU_Loop,x\1
 	IFEQ	NO_CLIDELAY
 .cliRest:
 	MOVE.W	CliRest,D0		; a CLI with an IRQ waiting cut the line
 	BEQ.S	.cliNo
 	CLR.W	CliRest
-	BSR	CPU_Loop
+	LOOPBSR	CPU_Loop,x\1
 	BRA.S	.cliRest
 .cliNo:
 	ENDC
 	IFEQ	NO_BLKTIME
 .blkLine:
 	IFEQ	NO_VDMID|NO_VDLATE|NO_VDCDMA
+	IFC	"\1","S"
+	JSR	SgxMidVbl		; the whole line went to a block transfer
+	ELSE
 	TST.B	VdMid			; the whole line went to a block transfer
 	BEQ.S	.noMid2
 	CLR.B	VdMid
 	BSR	VdcVblank
+	ENDC
 .noMid2:
 	ENDC
 	ENDC
 	IFEQ	NO_TIMER
-	BSR	TimerLine
+	LOOPBSR	TimerLine,x\1
 	ENDC
 	IFEQ	NO_CD
 	JSR	CdLine
@@ -356,10 +398,10 @@ noVblankInt:
 	BEQ.S	.vuGo
 	CMP.W	VblLine,D0		; the vblank line: the next frame starts here
 	BCC.S	.vuEnd
-.vuGo:	DBF	D1,PCE_StaBuc
+.vuGo:	DBF	D1,PCE_StaBuc\1
 .vuEnd:	MOVE.W	D0,UnitStart
 	ELSE
-	DBF	D1,PCE_StaBuc
+	DBF	D1,PCE_StaBuc\1
 	ENDC
 
 
@@ -391,6 +433,9 @@ noVblankInt:
 	move.l	d1,ScrollChangesToRender(a3)
 	move.l	d0,ScrollChangesIndex(a3)
 	move.w	#-1,(d0.l)
+	IFC	"\1","S"
+	JSR	SgxFrameEnd
+	ENDC
 
 
 	moveq	#0,d0
@@ -399,6 +444,9 @@ noVblankInt:
 	RTS
 
 
+
+	ENDM
+	PCELOOP
 
 ; ------------------------------------> Borra memoria. (A0=Dir.MEM) D0.w=(x/4)-1
 	CNOP	0,8
@@ -490,6 +538,13 @@ ScrollChangesNow = $40
 ScrollChangesNext = $44
 ScrollChangesIndex= $48
 ScrollChangesToRender = $4C
+	IFEQ	NO_SGX
+Status2 = $60			; the SuperGrafx's second VDC
+VDP_Index2 = $61
+ScrollChangesNow2 = $64
+ScrollChangesNext2 = $68
+ScrollChangesIndex2 = $6C
+	ENDC
 
 
 
@@ -644,6 +699,9 @@ SatShown:	DS.B	(64*8)		; SpriteCoor as the frame began (PCE_Start): what its pic
 
 
 	INCLUDE	"IO.asm"
+	IFEQ	NO_SGX
+	INCLUDE	"Sgx.asm"		; the SuperGrafx
+	ENDC
 	IFEQ	NO_CD
 	INCLUDE	"CD.asm"
 	ENDC

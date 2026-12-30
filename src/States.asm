@@ -11,7 +11,7 @@
 ;
 ; File (big-endian, written start to end, no Seek):
 ;   header: 'PCES', version.W, revision.W, flags.L (1 CD, 2 Arcade Card,
-;     4 SF2 mapper, 8 Populous RAM, 16 backup RAM chunk), frame.L (since
+;     4 SF2 mapper, 8 Populous RAM, 16 backup RAM chunk, 32 SuperGrafx), frame.L (since
 ;     Power ON), game CRC-32.L (the ROM without its header), game size.L,
 ;     System Card CRC-32.L (0: a HuCard), build.L, name length.W, the name,
 ;     padded even
@@ -28,12 +28,30 @@ ST_VER=1		; format version: older builds refuse a higher one
 ST_HEAD=34		; header bytes before the name
 ST_NAMEMAX=64
 ST_BUFMAX=128*1024	; a HuCard state: about 92 KB, Populous's 125 KB
+	IFEQ	NO_SGX
+ST_BUFSGX=256*1024	; a SuperGrafx game's: about 184 KB
+	ENDC
 ST_BUFCD=512*1024	; a CD game's: the HuCard pieces + CD, Super and ADPCM RAM (about 420 KB)
 ST_BUFARC=ST_BUFCD+$200000+$200000/64	; + the Arcade Card's 2 MB, PackBits' worst case
 ST_FILEMAX=4*1024*1024	; bigger: not one of ours
+	IFEQ	NO_SGX
+ST_NCHUNK=21
+	ELSE
 ST_NCHUNK=17
+	ENDC
 ST_IDXCDU=11		; StChunks / StPtrs: the CD and Arcade Card chunks
 ST_IDXARCR=16
+	IFEQ	NO_SGX		; the SuperGrafx's four come after them
+	IFNE	NO_CD
+ST_IDXSGX=11
+	ELSE
+	IFNE	NO_ARCADE
+ST_IDXSGX=15
+	ELSE
+ST_IDXSGX=17
+	ENDC
+	ENDC
+	ENDC
 StRenTries=5		; StPutSlot: renames of the .tmp tried before the direct write
 ST_MENU=2		; the States menu's number in the strip (after Project, Cartridges)
 STSUMMAX=8192		; (StSum test builds) frames with a sum
@@ -43,6 +61,7 @@ STF_ARC=2
 STF_SF2=4
 STF_POP=8
 STF_BRAM=16
+STF_SGX=32
 
 ST_OK=0			; StCheck / StReadFile results
 ST_DAMAGED=1
@@ -50,6 +69,7 @@ ST_NEWER=2
 ST_OTHER=3
 ST_NOMEM=4
 ST_NOFILE=5
+ST_CONSOLE=6
 
 	SECTION	StCode,CODE
 
@@ -64,7 +84,7 @@ StBuild:
 	MOVE.L	#'PCES',(A1)+
 	MOVE.W	#ST_VER,(A1)+
 	CLR.W	(A1)+			; revision
-	BSR	StFlags
+	BSR	StFlagsM
 	MOVE.L	D0,(A1)+
 	MOVE.L	StFrame,(A1)+
 	MOVE.L	StGameCrc,(A1)+
@@ -142,6 +162,12 @@ StBuild:
 
 	MOVE.L	#'WRAM',D0
 	LEA	IRAM,A0
+	IFEQ	NO_SGX
+	TST.B	SgxOn
+	BEQ.S	.wr
+	MOVE.L	DirMappers+($F8*8),A0	; (IRAM holds the bank MPR1 selects: SgxTAM)
+.wr:
+	ENDC
 	MOVE.L	#8192,D1
 	BSR	StBlock
 	MOVE.L	#'BRAM',D0
@@ -207,14 +233,14 @@ StBuild:
 	MOVE.L	#192,D1
 	BSR	StPut
 
-	BSR	StFlags
+	BSR	StFlagsM
 	BTST	#2,D0			; STF_SF2
 	BEQ.S	.nsf
 	MOVE.L	#'SF2 ',D0
 	MOVEQ	#2,D1
 	BSR	StHead
 	MOVE.W	Sf2Sel,(A1)+
-	BSR	StFlags
+	BSR	StFlagsM
 .nsf:	BTST	#3,D0			; STF_POP
 	BEQ.S	.npop
 	MOVE.L	#'POPR',D0
@@ -222,8 +248,67 @@ StBuild:
 	MOVE.L	#32*1024,D1
 	BSR	StBlock
 .npop:
+	IFEQ	NO_SGX
+	BSR	StFlagsM
+	BTST	#5,D0			; STF_SGX
+	BEQ	.nsgx
+; VDC2: the second VDC, laid out as 'VDC '
+	MOVE.L	#'VDC2',D0
+	MOVE.L	#80+512,D1
+	BSR	StHead
+	LEA	VDP_Regs2,A0
+	MOVEQ	#64,D1
+	BSR	StPut
+	MOVE.B	Status2(A3),(A1)+
+	MOVE.B	VDP_Index2(A3),(A1)+
+	MOVE.W	VdcBuf2,(A1)+
+	MOVE.W	VblLine2,(A1)+
+	MOVE.W	RrLine2,(A1)+
+	MOVE.W	VdLate2,(A1)+
+	MOVE.W	VdMid2,(A1)+
+	MOVE.B	SatbPend2,(A1)+
+	MOVE.B	VdmaPend2,(A1)+
+	MOVE.B	SatbWait2,(A1)+
+	CLR.B	(A1)+
+	LEA	SpriteCoor2,A0
+	MOVE.L	#512,D1
+	BSR	StPut
+	MOVE.L	#'VRM2',D0
+	LEA	VRAM2,A0
+	MOVE.L	#65536,D1
+	BSR	StBlock
+; WRM2: RAM banks $F9, $FA, $FB, each where TAM has left it ('WRAM' is $F8)
+	MOVE.L	#'WRM2',D0
+	MOVE.L	#3*8192,D1
+	BSR	StHead
+	MOVE.L	DirMappers+($F9*8),A0
+	MOVE.L	#8192,D1
+	BSR	StPut
+	MOVE.L	DirMappers+($FA*8),A0
+	MOVE.L	#8192,D1
+	BSR	StPut
+	MOVE.L	DirMappers+($FB*8),A0
+	MOVE.L	#8192,D1
+	BSR	StPut
+; SGX: VPC $08-$0F, the zero page's bank ($F8-$FB), 0, the sprite tables this frame shows (VDC1's, VDC2's:
+; their overflow lines go on past VDC1's vblank, where a frame ends here)
+	MOVE.L	#'SGX ',D0
+	MOVE.L	#10+2*512,D1
+	BSR	StHead
+	MOVE.L	VpcReg,(A1)+
+	MOVE.L	VpcReg+4,(A1)+
+	MOVE.B	SgxZpBk,(A1)+
+	CLR.B	(A1)+
+	LEA	SatShown,A0
+	MOVE.L	#512,D1
+	BSR	StPut
+	LEA	SatShown2,A0
+	MOVE.L	#512,D1
+	BSR	StPut
+.nsgx:
+	ENDC
 	IFEQ	NO_CD
-	BSR	StFlags
+	BSR	StFlagsM
 	BTST	#0,D0			; STF_CD
 	BEQ	.ncd
 ; CDU: ScBufPtr as base.W (0 none, 1 CdMem, 2 CdZeros, 3 ScResp), 0.W, offset.L; the
@@ -260,7 +345,7 @@ StBuild:
 	MOVE.L	#64*1024,D1
 	BSR	StBlock
 	IFEQ	NO_ARCADE
-	BSR	StFlags
+	BSR	StFlagsM
 	BTST	#1,D0			; STF_ARC
 	BEQ.S	.ncd
 	MOVE.L	#'ARCP',D0		; ArcVal.L, ArcPorts (4 x 16), ArcLatch (2): one block
@@ -325,6 +410,18 @@ StEven:	MOVE.L	A1,D0
 
 ; StFlags: D0 = the header flags the inserted HuCard needs (as IO_SetCardtridge
 ; sets the card up: SF2 by its 320 pages, Populous by its title, as PopSetup).
+	IFEQ	NO_SGX
+; StFlagsM: the flags of the machine as it runs (StBuild): Console may have been changed since its Power ON.
+StFlagsM:
+	BSR.S	StFlags
+	AND.B	#$FF-STF_SGX,D0
+	TST.B	SgxOn
+	BEQ.S	.x
+	OR.B	#STF_SGX,D0
+.x:	RTS
+	ELSE
+StFlagsM=StFlags
+	ENDC
 StFlags:
 	MOVE.L	A0,-(SP)
 	MOVEQ	#STF_BRAM,D0
@@ -338,6 +435,13 @@ StFlags:
 	BNE.S	.np
 	ADDQ.L	#STF_POP,D0
 .np:
+	IFEQ	NO_SGX
+	MOVE.L	D0,-(SP)
+	JSR	SgxDetect		; D0.B not 0: a SuperGrafx game
+	BEQ.S	.nx
+	OR.B	#STF_SGX,3(SP)
+.nx:	MOVE.L	(SP)+,D0
+	ENDC
 	IFEQ	NO_CD
 	TST.B	CdOn			; a disc: the CD pieces; the Arcade Card when its RAM came with it
 	BEQ.S	.nc
@@ -354,6 +458,15 @@ StFlags:
 
 ; StBufNeed: D0 = the state buffer the inserted game needs.
 StBufNeed:
+	IFEQ	NO_SGX
+	TST.B	SgxOn			; the paused machine is one, or the game in is to be one
+	BNE.S	.sgx
+	JSR	SgxDetect
+	BEQ.S	.nsgx
+.sgx:	MOVE.L	#ST_BUFSGX,D0
+	RTS
+.nsgx:
+	ENDC
 	MOVE.L	#ST_BUFMAX,D0
 	IFEQ	NO_CD
 	TST.B	CdOn
@@ -616,7 +729,11 @@ StCheck:
 	BNE	.bad
 	MOVE.L	8(A5),D6		; flags
 	MOVE.L	D6,D0
+	IFEQ	NO_SGX
+	AND.L	#$FFFFFFC0,D0
+	ELSE
 	AND.L	#$FFFFFFE0,D0
+	ENDC
 	BNE	.newer
 	BSR	StFlags			; a disc's state for a disc, the card's for the card
 	EOR.L	D6,D0
@@ -633,6 +750,12 @@ StCheck:
 	CMP.L	StSysCrc,D0
 	BNE	.other
 	BSR	StFlags			; the card's own SF2 / Populous / BRAM flags
+	IFEQ	NO_SGX
+	MOVE.L	D6,D1			; this game, but made on the console the menu isn't set to
+	EOR.L	D0,D1			; (3.2.1 ran the SuperGrafx games as PC Engine ones)
+	BTST	#5,D1			; STF_SGX
+	BNE	.console
+	ENDC
 	CMP.L	D0,D6
 	BNE	.bad
 	MOVEQ	#0,D0
@@ -715,7 +838,14 @@ StCheck:
 .r3:	BTST	#1,D6			; Arcade Card: ARCP, ARCR
 	BEQ.S	.r4
 	OR.L	#$18000,D0
-.r4:	CMP.L	D0,D5
+.r4:
+	IFEQ	NO_SGX
+	BTST	#5,D6			; SuperGrafx: VDC2, VRM2, WRM2, SGX
+	BEQ.S	.r5
+	OR.L	#$F<<ST_IDXSGX,D0
+.r5:
+	ENDC
+	CMP.L	D0,D5
 	BNE	.bad
 	BSR	StRange
 	BNE	.bad
@@ -728,6 +858,12 @@ StCheck:
 .newer:	MOVEQ	#ST_NEWER,D0
 	BRA.S	.ret
 .other:	MOVEQ	#ST_OTHER,D0
+	IFEQ	NO_SGX
+	BRA.S	.conx
+.console:
+	MOVEQ	#ST_CONSOLE,D0
+.conx:
+	ENDC
 	BRA.S	.ret
 
 ; StRange: Z set when every value the machine uses as an index or a count is in range.
@@ -794,6 +930,30 @@ StRange:
 	CMP.W	#3,(A0)
 	BHI	.no
 .nsf:
+	IFEQ	NO_SGX
+	MOVE.L	ST_IDXSGX*4(A6),D0	; VDC2, as the VDC above
+	BEQ.S	.nsgx
+	MOVE.L	D0,A0
+	CMP.B	#$1F,65(A0)
+	BHI	.no
+	CMP.W	#263,68(A0)
+	BCC	.no
+	CMP.B	#4,78(A0)
+	BHI	.no
+	MOVE.L	(ST_IDXSGX+3)*4(A6),A0	; SGX: the VPC's bits that exist, and a RAM bank
+	LEA	VpcMask,A1
+	MOVEQ	#8-1,D1
+.vpc:	MOVE.B	(A1)+,D0
+	NOT.B	D0
+	AND.B	(A0)+,D0
+	BNE	.no
+	DBF	D1,.vpc
+	CMP.B	#$F8,(A0)
+	BCS	.no
+	CMP.B	#$FB,(A0)
+	BHI	.no
+.nsgx:
+	ENDC
 	IFEQ	NO_CD
 	MOVE.L	ST_IDXCDU*4(A6),D0	; CDU: the sector buffer inside its base, and what is
 	BEQ	.ok			; used as an index or a count
@@ -971,6 +1131,53 @@ StApply:
 	MOVE.L	#32*1024,D1
 	BSR	StPut
 .npop:
+	IFEQ	NO_SGX
+	TST.B	SgxOn			; (SgxInit has just made VDC2, the VPC and the banks as at power on)
+	BEQ	.nsgx
+	MOVE.L	ST_IDXSGX*4(A6),D0	; VDC2
+	BEQ	.nsgx
+	MOVE.L	D0,A0
+	LEA	VDP_Regs2,A1
+	MOVEQ	#64,D1
+	BSR	StPut
+	MOVE.B	(A0)+,Status2(A3)
+	MOVE.B	(A0)+,VDP_Index2(A3)
+	MOVE.W	(A0)+,VdcBuf2
+	MOVE.W	(A0)+,VblLine2
+	MOVE.W	(A0)+,RrLine2
+	MOVE.W	(A0)+,VdLate2
+	MOVE.W	(A0)+,VdMid2
+	MOVE.B	(A0)+,SatbPend2
+	MOVE.B	(A0)+,VdmaPend2
+	MOVE.B	(A0)+,SatbWait2
+	ADDQ.L	#1,A0
+	LEA	SpriteCoor2,A1
+	MOVE.L	#512,D1
+	BSR	StPut
+	MOVE.L	(ST_IDXSGX+1)*4(A6),A0	; VRM2 (TabRedef2 is all set: every tile and pattern drawn again)
+	LEA	VRAM2,A1
+	MOVE.L	#65536,D1
+	BSR	StPut
+	MOVE.L	(ST_IDXSGX+2)*4(A6),A0	; WRM2
+	LEA	SgxRam,A1
+	MOVE.L	#3*8192,D1
+	BSR	StPut
+	MOVE.L	(ST_IDXSGX+3)*4(A6),A0	; SGX
+	MOVE.L	(A0)+,VpcReg
+	MOVE.L	(A0)+,VpcReg+4
+	MOVE.B	(A0)+,D1
+	ADDQ.L	#1,A0
+	CMP.B	SgxZpBk,D1
+	BEQ.S	.zp
+	JSR	SgxSwap			; that bank into IRAM (keeps D2-D7/A0-A6)
+.zp:	LEA	SatShown,A1
+	MOVE.L	#512,D1
+	BSR	StPut
+	LEA	SatShown2,A1
+	MOVE.L	#512,D1
+	BSR	StPut
+.nsgx:
+	ENDC
 	IFEQ	NO_CD
 	MOVE.L	ST_IDXCDU*4(A6),D0	; CDU over CdPowerOn's clean unit
 	BEQ	.ncd
@@ -1473,7 +1680,15 @@ StLoadN:
 	BNE.S	.r2
 	LEA	tStErOther,A1
 	LEA	tStRowOther,A0
+	IFEQ	NO_SGX
+.r2:	CMP.W	#ST_CONSOLE,D0
+	BNE.S	.r3
+	LEA	tStErCons,A1
+	LEA	tStRowCons,A0
+.r3:	MOVE.L	A1,-(SP)
+	ELSE
 .r2:	MOVE.L	A1,-(SP)
+	ENDC
 	BSR	StRowSlot
 	MOVE.L	(SP)+,A0
 	BRA	StMsg
@@ -2259,6 +2474,10 @@ StMenuRun:
 	BSR	InsTRun
 	BRA	.ret
 	ENDC
+	IFNE	ConTest
+	BSR	ConTRun
+	BRA	.ret
+	ENDC
 	LEA	StMAuto,A0
 	LEA	FileNom,A1
 .cp:	MOVE.B	(A0)+,(A1)+
@@ -2394,6 +2613,135 @@ StMLogWrite:
 	LEA	StMLog,A0
 	MOVE.L	StMLogN,D0
 	BRA	StWriteFile
+
+	IFNE	ConTest
+; ConTRun: a step a line, then "ask on gad con cont" = SgxAsk, SgxOn, the gadget's setting, 1 = Console / Continue ghosted.
+ConTIns:	MACRO			; \1 = the file: Insert it
+	LEA	\1,A0
+	LEA	FileNom,A1
+.c\@:	MOVE.B	(A0)+,(A1)+
+	BNE.S	.c\@
+	JSR	DisMouse
+	JSR	InsertLoad
+	ENDM
+ConTSel:	MACRO			; \1 = 0 PC Engine, 1 SuperGrafx: the gadget picked
+	MOVEQ	#\1,D0
+	MOVE.W	#GD_Console,D1
+	JSR	SetCycle
+	JSR	SgxSel
+	ENDM
+ConTLog:	MACRO			; \1 = the step's text
+	BSR.S	.t\@
+	DC.B	\1,0
+	EVEN
+.t\@:	MOVE.L	(SP)+,A0
+	BSR	ConTStep
+	ENDM
+ConTRun:
+	ConTLog	"start"
+	IFNE	ConTest-1		; 2: a disc
+	ConTIns	ConTCd
+	ConTLog	"insert the disc"
+	JSR	PowerON
+	ConTLog	"played"
+	JSR	StSave1
+	ConTLog	"save 1"
+	JSR	StLoad1
+	ConTLog	"load 1"
+	JSR	Continue
+	ConTLog	"continued"
+	ConTIns	ConTGz
+	ConTLog	"insert gz.pce"
+	ConTIns	ConTCd
+	ConTLog	"insert the disc"
+	RTS
+ConTCd:		DC.B	"PCE:ct/cd/Game.cue",0
+	EVEN
+	ENDC
+	ConTIns	ConTGz
+	ConTLog	"insert gz.pce"
+	JSR	PowerON
+	ConTLog	"played"
+	JSR	StSave1
+	ConTLog	"save 1"
+	ConTSel	0
+	ConTLog	"pick PC Engine"
+	JSR	StLoad1
+	ConTLog	"load 1 (SuperGrafx)"
+	JSR	StSave2
+	ConTLog	"save 2, the SuperGrafx game still paused"
+	ConTSel	1
+	JSR	StLoad2
+	ConTLog	"pick SuperGrafx, load 2"
+	ConTSel	0
+	ConTLog	"pick PC Engine, load 2 goes"
+	JSR	PowerON
+	ConTLog	"played as PC Engine"
+	JSR	StSave3
+	ConTLog	"save 3"
+	ConTSel	1
+	JSR	StLoad3
+	ConTLog	"pick SuperGrafx, load 3 (PC Engine)"
+	JSR	StLoad1
+	ConTLog	"load 1"
+	JSR	Continue
+	ConTLog	"continued"
+	ConTIns	ConTNone
+	ConTLog	"insert nothing.pce (not there)"
+	JSR	Continue
+	ConTLog	"continued"
+	ConTIns	ConTRs
+	ConTLog	"insert rt.sgx"
+	ConTIns	ConTRt
+	ConTLog	"insert rt.pce"
+	JSR	PowerON
+	ConTLog	"played"
+	ConTSel	0
+	ConTLog	"pick PC Engine again"
+	JSR	Eject
+	ConTLog	"eject"
+	ConTIns	ConTRs
+	ConTLog	"insert rt.sgx"
+	RTS
+ConTGz:		DC.B	"PCE:ct/gz.pce",0
+ConTRt:		DC.B	"PCE:ct/rt.pce",0
+ConTRs:		DC.B	"PCE:ct/rt.sgx",0
+ConTNone:	DC.B	"PCE:ct/nothing.pce",0
+	EVEN
+ConTStep:
+	MOVEM.L	D0-D2/A0-A2,-(SP)
+	BSR	StMLogStep
+	LEA	ConTTxt+7,A2
+	MOVE.B	SgxAsk,D0
+	BSR.S	.p
+	MOVE.B	SgxOn,D0
+	BSR.S	.p
+	LEA	MainMenuPunts,A0
+	MOVE.W	#GD_Console,D1
+	MOVEQ	#0,D0
+	JSR	GetGadgetValue
+	BSR.S	.p
+	MOVE.L	MainMenuGadgets+(GD_Console*4),A0
+	BSR.S	.g
+	MOVE.L	MainMenuGadgets+(GD_Continue*4),A0
+	BSR.S	.g
+	LEA	ConTTxt,A0
+	BSR	StMLogStr
+	BSR	StMLogWrite
+	MOVEM.L	(SP)+,D0-D2/A0-A2
+	RTS
+.g:	MOVE.W	12(A0),D0		; Flags
+	AND.W	#$0100,D0		; GFLG_DISABLED
+	SNE	D0
+.p:	TST.B	D0
+	SNE	D0
+	AND.B	#1,D0
+	ADD.B	#"0",D0
+	MOVE.B	D0,(A2)+
+	RTS
+ConTTxt:	DC.B	"    -> 00000",10,0
+	EVEN
+	ENDC
 
 	IFNE	InsTest
 ; InsTRun: a step a line. Every Continue is a play stretch of MenuAuto frames; with BramPoke=1 it
@@ -2656,6 +3004,12 @@ StChunks:	DC.L	'CPU ',30	; StCheck's table: tag, length; StPtrs in this order
 	DC.L	'ARCR',ARC_SIZE		; ST_IDXARCR (the size unpacked)
 	ENDC
 	ENDC
+	IFEQ	NO_SGX
+	DC.L	'VDC2',80+512		; ST_IDXSGX
+	DC.L	'VRM2',65536
+	DC.L	'WRM2',3*8192
+	DC.L	'SGX ',10+2*512
+	ENDC
 	DC.L	0
 
 StMenuTab:	DC.L	StSave1,StSave2,StSave3,StSave4,StNop	; Menu.asm:PunterosMenu
@@ -2685,6 +3039,10 @@ tStRowNot:	DC.B	"State 1 not loaded       ",0
 tStRowOther:	DC.B	"Not this game's state    ",0
 tStErNone:	DC.B	"      No state in slot 1      ",0	; requesters: 30 characters
 tStErOther:	DC.B	"    Not this game's state!    ",0
+	IFEQ	NO_SGX
+tStErCons:	DC.B	"  State of another console!   ",0
+tStRowCons:	DC.B	"State of another console ",0
+	ENDC
 tStErBad:	DC.B	"   State file is damaged!     ",0
 tStErNewer:	DC.B	"State made by a newer version!",0
 tStErMem:	DC.B	" Not enough memory for state! ",0

@@ -37,6 +37,11 @@ AgcNoShift = 0
 	IFND	AgcNoHx			; test builds: 1 = vertical shift only
 AgcNoHx	= 0
 	ENDC
+	IFND	NO_SPLITKEEP		; 1 = a new split whenever the main region's edge moves (every one a whole redraw)
+NO_SPLITKEEP = 0
+	ENDC
+AGCKEEP	= 24			; lines the edge may move before the split follows it
+
 	IFND	AgcNoSeg		; test builds: 1 = one ring (no split at a fixed band)
 AgcNoSeg = 0
 	ENDC
@@ -826,7 +831,23 @@ AgcScrKey:
 	BGE.S	.ys
 	MOVE.W	D0,D3
 	ENDC
-.ys:	MOVE.W	D3,AgcYb
+.ys:
+	IFEQ	NO_SPLITKEEP
+	CMP.W	#AGCH,D3		; a game that scrolls vertically by moving the edge (Darius Plus, a line every other
+	BEQ.S	.yk			; frame): the split stays where it is while the edge is near; the few lines between
+	MOVE.W	AgcPYb,D0		; are written like any others that change
+	CMP.W	#AGCH,D0
+	BEQ.S	.yk
+	MOVE.W	D3,D1
+	SUB.W	D0,D1
+	BPL.S	.ya
+	NEG.W	D1
+.ya:	CMP.W	#AGCKEEP,D1
+	BHI.S	.yk
+	MOVE.W	D0,D3
+.yk:
+	ENDC
+	MOVE.W	D3,AgcYb
 	CLR.W	AgcKOk			; each ring's key: its longest region's
 	CLR.L	AgcKN
 	MOVE.L	A1,A0
@@ -844,6 +865,11 @@ AgcScrKey:
 	MOVEQ	#0,D7			; its ring: 1 from the split
 	MOVE.W	D0,D2
 	ADD.W	RtgVoff,D2
+	IFEQ	NO_SPLITKEEP
+	MOVE.W	D1,D5			; the ring its middle is in (the split may be some lines off its edge)
+	LSR.W	#1,D5
+	ADD.W	D5,D2
+	ENDC
 	CMP.W	D3,D2
 	BLT.S	.f3
 	MOVEQ	#1,D7

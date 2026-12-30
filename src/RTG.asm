@@ -24,7 +24,9 @@ ScanCost=0
 	IFND	RtgSumFrom	; with RTGSHOT: a sum of each composed frame from this PCE frame on -> rtgsum.bin (lag tests)
 RtgSumFrom=0
 	ENDC
+	IFND	RTGSUMN
 RTGSUMN	= 64		; frames summed
+	ENDC
 	IFND	RtgShotA	; with RTGSHOT: also keep the composed frame of these PCE frames
 RtgShotA=0
 	ENDC
@@ -239,6 +241,9 @@ RtgQuit:
 .tix:
 	ENDC
 	IFEQ	NO_RTGFIX
+	IFEQ	NO_SGX
+	JSR	SgxFree
+	ENDC
 	MOVE.L	RtgBig,D0
 	BEQ.S	.nb
 	CLR.L	RtgBig
@@ -1724,8 +1729,158 @@ RtgMat:	DC.W	204,40,12		; R out from R, G, B in (/256)
 ; the picture from VRAM, the BAT, the SAT copy and this frame's scroll list.
 ; Replaces WideGeometry, PrintGFX and PrintSprites_AGA; calls CleanTabRefef.
 ; All registers may be used (the caller saved them), A7 kept.
-	CNOP	0,4
-RtgFrame:
+; The pieces of RtgFrame a VDC has of its own (\1 = 2: the SuperGrafx's second one, Sgx.asm). Its written VRAM:
+RTGDIRTY:	MACRO
+	LEA	TabRedef\1,A0
+	LEA	RtgTValid\1,A1
+	LEA	RtgSValid\1,A2
+	MOVEQ	#0,D0
+	MOVE.W	#2048/4-1,D6
+.tr:	TST.L	(A0)+
+	BNE.S	.trf
+.trn:	ADDQ.W	#4,D0
+	DBF	D6,.tr
+	BRA.S	.trd
+.trf:	CLR.L	(A1,D0.W)
+	MOVE.W	D0,D1
+	LSR.W	#2,D1
+	SF	(A2,D1.W)
+	BRA.S	.trn
+	ENDM
+; BAT size, display height and vertical start:
+RTGBAT:	MACRO
+	MOVE.B	VDP_Regs\1+(9*2)+1,D3
+	LSR.B	#4,D3
+	AND.W	#7,D3
+	MOVE.W	(RtgBatW,PC,D3.W*2),D0	; tiles
+	MOVE.W	D0,D1
+	LSL.W	#3,D1
+	SUBQ.W	#1,D1
+	MOVE.W	D1,RtgBatXM\1		; pixel mask
+	SUBQ.W	#1,D0
+	MOVE.W	D0,RtgBatCM\1		; column mask
+	MOVE.W	(RtgBatSh,PC,D3.W*2),RtgBatS\1
+	MOVE.W	(RtgBatH,PC,D3.W*2),D0
+	LSL.W	#3,D0
+	SUBQ.W	#1,D0
+	MOVE.W	D0,RtgBatYM\1
+; display height; the enable bits per line from the CR writes (RtgCRLog)
+	MOVE.W	VDP_Regs\1+(13*2),D0
+	AND.W	#$1FF,D0
+	ADDQ.W	#1,D0
+	MOVE.W	D0,RtgVdw\1
+	MOVE.W	VDP_Regs\1+(12*2),D0	; vertical start: VSW + VDS against the
+	MOVE.W	D0,D1			; usual 2 + 15 (Mesen's picture lines)
+	AND.W	#$1F,D0
+	LSR.W	#8,D1
+	ADD.W	D1,D0
+	SUB.W	#17,D0
+	CMP.W	#-32,D0
+	BGE.S	.vo1
+	MOVEQ	#-32,D0
+.vo1:	CMP.W	#64,D0
+	BLE.S	.vo2
+	MOVEQ	#64,D0
+.vo2:	MOVE.W	D0,RtgVoff\1
+	ENDM
+; the control register's log:
+RTGCRTOP:	MACRO
+	MOVE.B	RtgCRStart\1,RtgCR\1
+	LEA	RtgCRList\1,A0
+	MOVE.L	A0,RtgCRP\1
+	MOVE.W	RtgCRN\1,D0
+	CMP.W	#RTGCRMAX,D0
+	BLS.S	.crn
+	MOVE.W	#RTGCRMAX,D0
+.crn:	LSL.W	#2,D0
+	MOVE.W	#$7FFF,(A0,D0.W)	; end mark
+	ENDM
+; the scroll list:
+RTGSCRTOP:	MACRO
+	MOVE.L	Regs+ScrollChangesNext\1,A0
+	TST.W	(A0)
+	BPL.S	.sl
+	LEA	RtgScrDef\1,A0		; (none: the registers as they are)
+	CLR.W	(A0)
+	MOVE.L	VDP_Regs\1+(7*2),2(A0)
+	MOVE.W	#-1,6(A0)
+.sl:	MOVE.L	A0,RtgScrP\1
+	ENDM
+; display line D7 (flags set) into RtgLineB\2, on to .out; \1 = S: in a SuperGrafx game:
+RTGLINE:	MACRO
+	BMI	.border
+	CMP.W	RtgVdw\2,D7
+	BCC	.border
+	MOVE.W	D7,RtgA\2
+	MOVE.L	RtgScrP\2,A0		; the last scroll entry with line <= y
+.adv:	MOVE.W	6(A0),D0
+	BMI.S	.adv1
+	CMP.W	D7,D0
+	BHI.S	.adv1
+	ADDQ.L	#6,A0
+	BRA.S	.adv
+.adv1:	MOVE.L	A0,RtgScrP\2
+	MOVE.L	RtgCRP\2,A0		; CR writes made before this line
+.cr:	MOVE.W	(A0),D0
+	CMP.W	D7,D0
+	BGE.S	.cr1
+	MOVE.B	3(A0),RtgCR\2
+	ADDQ.L	#4,A0
+	BRA.S	.cr
+.cr1:	MOVE.L	A0,RtgCRP\2
+	IFEQ	NO_DOTMIX
+	IFC	"\2",""
+	BSR	RtgHTLine		; timing writes before this line; a 7 MHz line: RtgW its width
+	ENDC
+	ENDC
+	MOVE.L	RtgScrP\2,A0
+	BTST	#7,RtgCR\2		; BG on?
+	BEQ.S	.nobg
+	MOVE.W	2(A0),D4		; BXR
+	MOVE.W	4(A0),D5		; BYR
+	MOVE.W	(A0),D0
+	BEQ.S	.y0
+	ADDQ.W	#1,D5			; a mid-frame BYR: +1 from the next line
+.y0:	ADD.W	D7,D5
+	SUB.W	D0,D5
+	BSR	RtgBgLine\2
+	BRA.S	.spr
+.nobg:
+	IFEQ	NO_BURST
+; BG and sprites both off from the start of the frame: burst mode, the VDC gives no
+; picture and the VCE shows entry $100 (Chew Man Fu between screens: colour 0 is green).
+	MOVE.B	RtgCR\2,D0
+	OR.B	RtgCRStart\2,D0
+	AND.B	#$C0,D0
+	BEQ	.border
+	ENDC
+	LEA	RtgLineB\2+32,A1
+	MOVE.W	RtgW,D0
+	LSR.W	#1,D0
+	SUBQ.W	#1,D0
+.nb:	CLR.L	(A1)+
+	DBF	D0,.nb
+.spr:	BTST	#6,RtgCR\2		; sprites on?
+	BEQ.S	.out
+	TST.W	RtgNSpr\2
+	BEQ.S	.out
+	BSR	RtgSprLine\2
+	BRA.S	.out
+.border:				; past the display: the border colour
+	IFC	"\1","S"
+	ST	SgxBord\2		; (for the mix: transparent)
+	ENDC
+	LEA	RtgLineB\2+32,A1
+	MOVE.L	#$01000100,D1
+	MOVE.W	RtgW,D0
+	LSR.W	#1,D0
+	SUBQ.W	#1,D0
+.bd:	MOVE.L	D1,(A1)+
+	DBF	D0,.bd
+	ENDM
+; RTGFRMAC: RtgFrame; RTGFRMAC S (Sgx.asm): RtgFrameS, a SuperGrafx's
+RTGFRMAC:	MACRO
+RtgFrame\1:
 ; geometry: width from the VDC, the largest integer scale that fits, centred
 	MOVEQ	#0,D0
 	IFEQ	NO_DOTMIX
@@ -1809,56 +1964,14 @@ RtgFrame:
 .pok:
 ; VRAM written since the last frame (TabRedef, one byte per 16 words): those
 ; tiles and sprite patterns are decoded again when next used
-	LEA	TabRedef,A0
-	LEA	RtgTValid,A1
-	LEA	RtgSValid,A2
-	MOVEQ	#0,D0
-	MOVE.W	#2048/4-1,D6
-.tr:	TST.L	(A0)+
-	BNE.S	.trf
-.trn:	ADDQ.W	#4,D0
-	DBF	D6,.tr
-	BRA.S	.trd
-.trf:	CLR.L	(A1,D0.W)
-	MOVE.W	D0,D1
-	LSR.W	#2,D1
-	SF	(A2,D1.W)
-	BRA.S	.trn
+	RTGDIRTY
 .trd:	JSR	CleanTabRefef		; (uses all registers)
+	IFC	"\1","S"
+	BSR	SgxDirty
+	BSR	SgxTop
+	ENDC
 ; BAT size (MWR bits 4-6)
-	MOVE.B	VDP_Regs+(9*2)+1,D3
-	LSR.B	#4,D3
-	AND.W	#7,D3
-	MOVE.W	(RtgBatW,PC,D3.W*2),D0	; tiles
-	MOVE.W	D0,D1
-	LSL.W	#3,D1
-	SUBQ.W	#1,D1
-	MOVE.W	D1,RtgBatXM		; pixel mask
-	SUBQ.W	#1,D0
-	MOVE.W	D0,RtgBatCM		; column mask
-	MOVE.W	(RtgBatSh,PC,D3.W*2),RtgBatS
-	MOVE.W	(RtgBatH,PC,D3.W*2),D0
-	LSL.W	#3,D0
-	SUBQ.W	#1,D0
-	MOVE.W	D0,RtgBatYM
-; display height; the enable bits per line from the CR writes (RtgCRLog)
-	MOVE.W	VDP_Regs+(13*2),D0
-	AND.W	#$1FF,D0
-	ADDQ.W	#1,D0
-	MOVE.W	D0,RtgVdw
-	MOVE.W	VDP_Regs+(12*2),D0	; vertical start: VSW + VDS against the
-	MOVE.W	D0,D1			; usual 2 + 15 (Mesen's picture lines)
-	AND.W	#$1F,D0
-	LSR.W	#8,D1
-	ADD.W	D1,D0
-	SUB.W	#17,D0
-	CMP.W	#-32,D0
-	BGE.S	.vo1
-	MOVEQ	#-32,D0
-.vo1:	CMP.W	#64,D0
-	BLE.S	.vo2
-	MOVEQ	#64,D0
-.vo2:	MOVE.W	D0,RtgVoff
+	RTGBAT
 	IFEQ	NO_DOTMIX
 	MOVE.W	RtgHTStart,D0		; horizontal start: HSW + HDS against the
 	ELSE
@@ -1881,6 +1994,11 @@ RtgFrame:
 	CMP.W	#34,D1
 	BCC.S	.ho7
 	SUBQ.W	#4,D0
+	IFC	"\1","S"
+	SUB.W	#31,D1		; narrower than 256: it is centred here already (1941: 224, starts 16 in)
+	ASR.W	#1,D1
+	ADD.W	D1,D0
+	ENDC
 	BRA.S	.ho1
 .ho7:	CMP.W	#48,D1
 	BCC.S	.ho0			; 10 MHz: not known, left as it is
@@ -1898,15 +2016,7 @@ RtgFrame:
 	MOVEQ	#4,D0
 .ho3:	LSL.W	#3,D0
 	MOVE.W	D0,RtgHoff		; pixels right
-	MOVE.B	RtgCRStart,RtgCR
-	LEA	RtgCRList,A0
-	MOVE.L	A0,RtgCRP
-	MOVE.W	RtgCRN,D0
-	CMP.W	#RTGCRMAX,D0
-	BLS.S	.crn
-	MOVE.W	#RTGCRMAX,D0
-.crn:	LSL.W	#2,D0
-	MOVE.W	#$7FFF,(A0,D0.W)	; end mark
+	RTGCRTOP
 	IFEQ	NO_DOTMIX
 	BSR	RtgHTFrame
 	ENDC
@@ -1916,14 +2026,7 @@ RtgFrame:
 ; sprites of this frame (SAT copy) on any picture line, in SAT order
 	BSR	RtgSprList
 ; scroll list of this frame: entries (line, BXR, BYR), -1 at the end
-	MOVE.L	Regs+ScrollChangesNext,A0
-	TST.W	(A0)
-	BPL.S	.sl
-	LEA	RtgScrDef,A0		; (none: the registers as they are)
-	CLR.W	(A0)
-	MOVE.L	VDP_Regs+(7*2),2(A0)
-	MOVE.W	#-1,6(A0)
-.sl:	MOVE.L	A0,RtgScrP
+	RTGSCRTOP
 	IFNE	AGC
 	TST.B	AgcOn
 	BEQ.S	.sk
@@ -1933,6 +2036,9 @@ RtgFrame:
 ; the lines
 	MOVEQ	#0,D7
 .line:	MOVE.W	D7,RtgY
+	IFC	"\1","S"
+	SF	SgxBord
+	ENDC
 	SUB.W	RtgVoff,D7		; the VDC's display line
 	IFEQ	NO_RTGPAL
 	TST.W	RtgPLN			; VCE writes made before this line
@@ -1940,71 +2046,15 @@ RtgFrame:
 	BSR	RtgPalApply
 .plx:	TST.W	D7			; (flags for BMI .border)
 	ENDC
-	BMI	.border
-	CMP.W	RtgVdw,D7
-	BCC	.border
-	MOVE.W	D7,RtgA
-	MOVE.L	RtgScrP,A0		; the last scroll entry with line <= y
-.adv:	MOVE.W	6(A0),D0
-	BMI.S	.adv1
-	CMP.W	D7,D0
-	BHI.S	.adv1
-	ADDQ.L	#6,A0
-	BRA.S	.adv
-.adv1:	MOVE.L	A0,RtgScrP
-	MOVE.L	RtgCRP,A0		; CR writes made before this line
-.cr:	MOVE.W	(A0),D0
-	CMP.W	D7,D0
-	BGE.S	.cr1
-	MOVE.B	3(A0),RtgCR
-	ADDQ.L	#4,A0
-	BRA.S	.cr
-.cr1:	MOVE.L	A0,RtgCRP
-	IFEQ	NO_DOTMIX
-	BSR	RtgHTLine		; timing writes before this line; a 7 MHz line: RtgW its width
+	IFC	"\1","S"
+	RTGLINE	S
+	ELSE
+	RTGLINE	P
 	ENDC
-	MOVE.L	RtgScrP,A0
-	BTST	#7,RtgCR		; BG on?
-	BEQ.S	.nobg
-	MOVE.W	2(A0),D4		; BXR
-	MOVE.W	4(A0),D5		; BYR
-	MOVE.W	(A0),D0
-	BEQ.S	.y0
-	ADDQ.W	#1,D5			; a mid-frame BYR: +1 from the next line
-.y0:	ADD.W	D7,D5
-	SUB.W	D0,D5
-	BSR	RtgBgLine
-	BRA.S	.spr
-.nobg:
-	IFEQ	NO_BURST
-; BG and sprites both off from the start of the frame: burst mode, the VDC gives no
-; picture and the VCE shows entry $100 (Chew Man Fu between screens: colour 0 is green).
-	MOVE.B	RtgCR,D0
-	OR.B	RtgCRStart,D0
-	AND.B	#$C0,D0
-	BEQ	.border
-	ENDC
-	LEA	RtgLineB+32,A1
-	MOVE.W	RtgW,D0
-	LSR.W	#1,D0
-	SUBQ.W	#1,D0
-.nb:	CLR.L	(A1)+
-	DBF	D0,.nb
-.spr:	BTST	#6,RtgCR		; sprites on?
-	BEQ.S	.out
-	TST.W	RtgNSpr
-	BEQ.S	.out
-	BSR	RtgSprLine
-	BRA.S	.out
-.border:				; past the display: the border colour
-	LEA	RtgLineB+32,A1
-	MOVE.L	#$01000100,D1
-	MOVE.W	RtgW,D0
-	LSR.W	#1,D0
-	SUBQ.W	#1,D0
-.bd:	MOVE.L	D1,(A1)+
-	DBF	D0,.bd
 .out:
+	IFC	"\1","S"
+	BSR	SgxOut			; the second VDC's line and the VPC's mix
+	ENDC
 	IFEQ	NO_DOTMIX
 	TST.B	RtgWide
 	BEQ.S	.ow
@@ -2028,6 +2078,9 @@ RtgFrame:
 	ST	RtgFull
 .pln:
 	ENDC
+	IFC	"\1","S"
+	BSR	SgxDone
+	ENDC
 	MOVE.B	VDP_Regs+(5*2)+1,RtgCRStart	; the next frame starts with this CR
 	CLR.W	RtgCRN
 	IFNE	AGC
@@ -2041,6 +2094,9 @@ RtgFrame:
 	ENDC
 	RTS
 
+	ENDM
+	CNOP	0,4
+	RTGFRMAC
 	IFEQ	NO_RTGPAL
 ; RtgPalLog: a VCE colour write (IO.asm, RtgOn only), D1 = entry 0-511, before
 ; VDP_Pal is written: line, entry, old and new value. All registers kept.
@@ -2118,31 +2174,35 @@ RtgPalApply:
 	RTS
 	ENDC
 
+; the control register's log; \1 = 2: the SuperGrafx's second VDC (Sgx.asm)
+RTGCRLOG:	MACRO
 ; RtgCRLog: a write to VDC R5 (IO.asm, any time): the line it was made on and
 ; the new value; it shows from the next line. All registers kept.
-RtgCRLog:
+RtgCRLog\1:
 	MOVEM.L	D0/A0,-(SP)
-	MOVE.W	RtgCRN,D0
+	MOVE.W	RtgCRN\1,D0
 	IFEQ	NO_RTGFIX
 	BEQ.S	.new			; a write on the same line as the last entry replaces it
-	LEA	RtgCRList,A0
+	LEA	RtgCRList\1,A0
 	LEA	-4(A0,D0.W*4),A0
 	MOVE.W	(A0),D0
 	CMP.W	Regs+ScanLine,D0
 	BEQ.S	.same
-	MOVE.W	RtgCRN,D0
+	MOVE.W	RtgCRN\1,D0
 .new:
 	ENDC
 	CMP.W	#RTGCRMAX,D0
 	BCC.S	.x
-	ADDQ.W	#1,RtgCRN
-	LEA	RtgCRList,A0
+	ADDQ.W	#1,RtgCRN\1
+	LEA	RtgCRList\1,A0
 	LEA	(A0,D0.W*4),A0
 	MOVE.W	Regs+ScanLine,(A0)
-.same:	MOVE.W	VDP_Regs+(5*2),2(A0)
+.same:	MOVE.W	VDP_Regs\1+(5*2),2(A0)
 .x:	MOVEM.L	(SP)+,D0/A0
 	RTS
 
+	ENDM
+	RTGCRLOG
 	IFEQ	NO_DOTMIX
 ; The VCE's dot clock (control register bits 0-1: 5, 7 or 10 MHz) and the VDC's
 ; R0A/R0B can change within a frame. Art of Fighting runs the status bar at
@@ -2416,24 +2476,26 @@ RtgShift:
 	DBF	D0,.lb
 	RTS
 
+; one VDC's background and sprites on a line; \1 = 2: the SuperGrafx's second VDC (Sgx.asm)
+RTGVDC:	MACRO
 ; RtgBgLine: D4 = BG X (BXR), D5 = BG Y of this line. Writes RtgW palette
 ; indices (words) at RtgLineB+32.
-RtgBgLine:
-	AND.W	RtgBatYM,D5
+RtgBgLine\1:
+	AND.W	RtgBatYM\1,D5
 	MOVEQ	#0,D0
 	MOVE.W	D5,D0
 	LSR.W	#3,D0			; BAT row
-	MOVE.W	RtgBatS,D1
+	MOVE.W	RtgBatS\1,D1
 	LSL.L	D1,D0
-	LEA	VRAM,A2
+	LEA	VRAM\1,A2
 	LEA	(A2,D0.L*2),A2		; the row's BAT words
 	AND.W	#7,D5
 	LSL.W	#3,D5			; row in the tile (8 bytes a row)
-	AND.W	RtgBatXM,D4
+	AND.W	RtgBatXM\1,D4
 	MOVE.W	D4,D3
 	AND.W	#7,D3			; pixels of the first tile left of x 0
 	LSR.W	#3,D4			; BAT column
-	LEA	RtgLineB+32,A1
+	LEA	RtgLineB\1+32,A1
 	SUB.W	D3,A1
 	SUB.W	D3,A1
 	MOVE.W	RtgW,D7
@@ -2441,10 +2503,10 @@ RtgBgLine:
 	ADDQ.W	#7,D7
 	LSR.W	#3,D7
 	SUBQ.W	#1,D7			; tiles - 1
-	RtgBuf	RtgTCache,A3
-	LEA	RtgTValid,A4
+	RtgBuf	RtgTCache\1,A3
+	LEA	RtgTValid\1,A4
 	LEA	RtgBgMap,A5
-	MOVE.W	RtgBatCM,D6
+	MOVE.W	RtgBatCM\1,D6
 	MOVEQ	#0,D1
 .t:	MOVE.W	(A2,D4.W*2),D0		; BAT word: palette 12-15, tile 0-11
 	MOVE.W	D0,D2
@@ -2453,7 +2515,7 @@ RtgBgLine:
 	AND.L	#$7FF,D0		; tile (32K words of VRAM)
 	TST.B	(A4,D0.W)
 	BNE.S	.ok
-	BSR	RtgTileDec
+	BSR	RtgTileDec\1
 .ok:	LSL.L	#6,D0
 	LEA	(A3,D0.L),A0
 	ADD.W	D5,A0
@@ -2470,16 +2532,16 @@ RtgBgLine:
 ; RtgTileDec: decode BG tile D0.W (VRAM word D0*16) into RtgTCache (64
 ; bytes, colour 0-15 a pixel) and mark it valid (A4 = RtgTValid). All
 ; registers kept.
-RtgTileDec:
+RtgTileDec\1:
 	MOVEM.L	D0-D7/A0-A3,-(SP)
 	ST	(A4,D0.W)
 	MOVEQ	#0,D1
 	MOVE.W	D0,D1
 	LSL.L	#5,D1
-	LEA	VRAM,A0
+	LEA	VRAM\1,A0
 	ADD.L	D1,A0			; 32 bytes: rows of planes 0/1, then 2/3
 	ADD.L	D1,D1
-	RtgBuf	RtgTCache,A1
+	RtgBuf	RtgTCache\1,A1
 	ADD.L	D1,A1
 	LEA	RtgSpread,A2
 	MOVEQ	#8-1,D7
@@ -2509,17 +2571,17 @@ RtgTileDec:
 
 ; RtgSprDec: decode sprite pattern D0.W (VRAM word D0*64: 16 rows of each of
 ; 4 planes, bit 15 = left) into RtgSCache (256 bytes). All registers kept.
-RtgSprDec:
+RtgSprDec\1:
 	MOVEM.L	D0-D7/A0-A4,-(SP)
-	LEA	RtgSValid,A0
+	LEA	RtgSValid\1,A0
 	ST	(A0,D0.W)
 	MOVEQ	#0,D1
 	MOVE.W	D0,D1
 	LSL.L	#7,D1
-	LEA	VRAM,A0
+	LEA	VRAM\1,A0
 	ADD.L	D1,A0
 	ADD.L	D1,D1
-	RtgBuf	RtgSCache,A1
+	RtgBuf	RtgSCache\1,A1
 	ADD.L	D1,A1
 	LEA	RtgSpread,A2
 	MOVEQ	#16-1,D7
@@ -2551,22 +2613,22 @@ RtgSprDec:
 	MOVEM.L	(SP)+,D0-D7/A0-A4
 	RTS
 	IFEQ	NO_SPR2BPP
-; RtgSprDec2: as RtgSprDec for sprite access mode 1: two planes as colour bits
+; RtgSprDec1b: as RtgSprDec for sprite access mode 1: two planes as colour bits
 ; 0-1, planes 0-1 (D2 = $FE) or 2-3 (D2 = $FD); valid byte = D2. All registers kept.
-RtgSprDec2:
+RtgSprDec1b\1:
 	MOVEM.L	D0-D7/A0-A4,-(SP)
-	LEA	RtgSValid,A0
+	LEA	RtgSValid\1,A0
 	MOVE.B	D2,(A0,D0.W)
 	MOVEQ	#0,D1
 	MOVE.W	D0,D1
 	LSL.L	#7,D1
-	LEA	VRAM,A0
+	LEA	VRAM\1,A0
 	ADD.L	D1,A0
 	CMP.B	#$FD,D2
 	BNE.S	.c0
 	LEA	64(A0),A0		; planes 2-3
 .c0:	ADD.L	D1,D1
-	RtgBuf	RtgSCache,A1
+	RtgBuf	RtgSCache\1,A1
 	ADD.L	D1,A1
 	LEA	RtgSpread,A2
 	MOVEQ	#16-1,D7
@@ -2594,13 +2656,13 @@ RtgSprDec2:
 ; RtgSprList: the SAT copy's sprites that reach a picture line, in SAT order,
 ; as RtgSprT entries (16 bytes): top, height, x, cells (1/2), pattern,
 ; line word ($100 + palette*16, bit 15 = over BG), flags (0 = X flip, 1 = Y flip).
-RtgSprList:
+RtgSprList\1:
 	IFEQ	NO_SATLAG
-	LEA	SatShown,A0
+	LEA	SatShown\1,A0
 	ELSE
-	LEA	SpriteCoor,A0
+	LEA	SpriteCoor\1,A0
 	ENDC
-	LEA	RtgSprT,A1
+	LEA	RtgSprT\1,A1
 	MOVEQ	#0,D7			; count
 	MOVEQ	#64-1,D6
 .s:	MOVE.W	6(A0),D3		; attributes
@@ -2633,7 +2695,7 @@ RtgSprList:
 	MOVE.W	D0,4(A1)
 	MOVE.W	4(A0),D0		; pattern
 	IFEQ	NO_SPR2BPP
-	MOVE.B	VDP_Regs+(9*2)+1,D2	; MWR sprite access mode 1: 2 planes,
+	MOVE.B	VDP_Regs\1+(9*2)+1,D2	; MWR sprite access mode 1: 2 planes,
 	AND.B	#$0C,D2			; bits 10-11 = 1 (CG 0: planes 0-1) or 2 (CG 1: 2-3)
 	CMP.B	#$04,D2
 	BNE.S	.m4
@@ -2686,20 +2748,20 @@ RtgSprList:
 	ADDQ.W	#1,D7
 .n:	ADDQ.L	#8,A0
 	DBF	D6,.s
-	MOVE.W	D7,RtgNSpr
+	MOVE.W	D7,RtgNSpr\1
 	RTS
 
 ; RtgSprLine: the sprites of line RtgY into RtgSprLn (first opaque pixel in
 ; SAT order wins, at most RTGSPRMAX cells a line), then over the BG line in
 ; RtgLineB: a sprite pixel shows if it is over BG or the BG pixel is colour 0.
-RtgSprLine:
-	MOVE.W	RtgA,D7
-	LEA	RtgSprT,A3
-	MOVE.W	RtgNSpr,D6
+RtgSprLine\1:
+	MOVE.W	RtgA\1,D7
+	LEA	RtgSprT\1,A3
+	MOVE.W	RtgNSpr\1,D6
 	SUBQ.W	#1,D6
 	MOVEQ	#0,D5			; cells on this line
-	MOVE.W	#$7FFF,RtgSLo
-	MOVE.W	#-$8000,RtgSHi
+	MOVE.W	#$7FFF,RtgSLo\1
+	MOVE.W	#-$8000,RtgSHi\1
 .s:	MOVE.W	D7,D0
 	SUB.W	(A3),D0			; row in the sprite
 	CMP.W	2(A3),D0
@@ -2715,12 +2777,12 @@ RtgSprLine:
 	MOVE.W	D1,D3
 	ADD.W	D2,D3
 	BLE	.n
-	CMP.W	RtgSLo,D1
+	CMP.W	RtgSLo\1,D1
 	BGE.S	.lo
-	MOVE.W	D1,RtgSLo
-.lo:	CMP.W	RtgSHi,D3
+	MOVE.W	D1,RtgSLo\1
+.lo:	CMP.W	RtgSHi\1,D3
 	BLE.S	.hi
-	MOVE.W	D3,RtgSHi
+	MOVE.W	D3,RtgSHi\1
 .hi:	BTST	#1,13(A3)		; Y flip
 	BEQ.S	.ny
 	NEG.W	D0
@@ -2732,30 +2794,30 @@ RtgSprLine:
 	LSR.W	#4,D0
 	ADD.W	D0,D0			; cell row * 2
 	ADD.W	8(A3),D0		; pattern of the left cell
-	LEA	RtgSprLn+64,A5
+	LEA	RtgSprLn\1+64,A5
 	ADD.W	D1,A5
 	ADD.W	D1,A5
 	MOVE.W	10(A3),D3		; line word
 	BTST	#0,13(A3)
 	BNE.S	.xf
-	BSR	RtgSprCell
+	BSR	RtgSprCell\1
 	CMP.W	#1,6(A3)
 	BEQ.S	.n
 	ADDQ.W	#1,D0
-	BSR	RtgSprCell
+	BSR	RtgSprCell\1
 	BRA.S	.n
 .xf:	CMP.W	#1,6(A3)		; X flip: the right cell first
 	BEQ.S	.xf1
 	ADDQ.W	#1,D0
-	BSR	RtgSprCellF
+	BSR	RtgSprCellF\1
 	SUBQ.W	#1,D0
-.xf1:	BSR	RtgSprCellF
+.xf1:	BSR	RtgSprCellF\1
 .n:	LEA	16(A3),A3
 	DBF	D6,.s
 .done:
 ; merge RtgSLo..RtgSHi (clipped to the picture) over the BG line
-	MOVE.W	RtgSLo,D0
-	MOVE.W	RtgSHi,D1
+	MOVE.W	RtgSLo\1,D0
+	MOVE.W	RtgSHi\1,D1
 	CMP.W	D1,D0
 	BGE	.x
 	MOVE.W	D0,D2			; (the whole range is cleared after)
@@ -2777,7 +2839,7 @@ RtgSprLine:
 	AND.W	#-2,D1
 	CMP.W	D1,D0
 	BGE	.clr			; nothing on the picture: clear D2..D3
-	LEA	RtgSprLn+64,A1		; left of the pairs: D2 .. D0
+	LEA	RtgSprLn\1+64,A1		; left of the pairs: D2 .. D0
 	ADD.W	D2,A1
 	ADD.W	D2,A1
 	MOVE.W	D0,D4
@@ -2786,7 +2848,7 @@ RtgSprLine:
 	BMI.S	.l2
 .l1:	CLR.W	(A1)+
 	DBF	D4,.l1
-.l2:	LEA	RtgSprLn+64,A1		; right of the pairs: D1 .. D3
+.l2:	LEA	RtgSprLn\1+64,A1		; right of the pairs: D1 .. D3
 	ADD.W	D1,A1
 	ADD.W	D1,A1
 	MOVE.W	D3,D4
@@ -2795,8 +2857,8 @@ RtgSprLine:
 	BMI.S	.r2
 .r1:	CLR.W	(A1)+
 	DBF	D4,.r1
-.r2:	LEA	RtgLineB+32,A0
-	LEA	RtgSprLn+64,A1
+.r2:	LEA	RtgLineB\1+32,A0
+	LEA	RtgSprLn\1+64,A1
 	ADD.W	D0,A0
 	ADD.W	D0,A0
 	ADD.W	D0,A1
@@ -2834,8 +2896,8 @@ RtgSprLine:
 	SUB.W	D0,D1
 	SUBQ.W	#1,D1
 	BMI.S	.clr
-	LEA	RtgLineB+32,A0
-	LEA	RtgSprLn+64,A1
+	LEA	RtgLineB\1+32,A0
+	LEA	RtgSprLn\1+64,A1
 	ADD.W	D0,A0
 	ADD.W	D0,A0
 	ADD.W	D0,A1
@@ -2850,7 +2912,7 @@ RtgSprLine:
 .mn:	ADDQ.L	#2,A0
 	DBF	D1,.m
 	ENDC
-.clr:	LEA	RtgSprLn+64,A1
+.clr:	LEA	RtgSprLn\1+64,A1
 	ADD.W	D2,A1
 	ADD.W	D2,A1
 	SUB.W	D2,D3
@@ -2861,9 +2923,9 @@ RtgSprLine:
 
 ; One 16-px sprite cell: pattern D0 (masked to VRAM), row offset D4, line word
 ; D3, at A5 (moved on by 16 px). D0 kept. RtgSprCellF: X flipped.
-RtgSprCell:
+RtgSprCell\1:
 	MOVE.L	D0,-(SP)
-	BSR	RtgSprSrc
+	BSR	RtgSprSrc\1
 	MOVEQ	#16-1,D1
 .p:	MOVE.B	(A0)+,D0
 	BEQ.S	.n
@@ -2876,9 +2938,9 @@ RtgSprCell:
 	DBF	D1,.p
 	MOVE.L	(SP)+,D0
 	RTS
-RtgSprCellF:
+RtgSprCellF\1:
 	MOVE.L	D0,-(SP)
-	BSR	RtgSprSrc
+	BSR	RtgSprSrc\1
 	LEA	16(A0),A0
 	MOVEQ	#16-1,D1
 .p:	MOVE.B	-(A0),D0
@@ -2893,40 +2955,42 @@ RtgSprCellF:
 	MOVE.L	(SP)+,D0
 	RTS
 ; A0 = the cached row (D4 = row * 16) of pattern D0 (decoded first if needed).
-RtgSprSrc:
+RtgSprSrc\1:
 	IFEQ	NO_SPR2BPP
 	CMP.W	#$200,D0
 	BCC.S	.two
-	LEA	RtgSValid,A0
+	LEA	RtgSValid\1,A0
 	CMP.B	#-1,(A0,D0.W)
 	BEQ.S	.ok
-	BSR	RtgSprDec
+	BSR	RtgSprDec\1
 	BRA.S	.ok
 .two:	MOVE.W	D0,D2
 	LSR.W	#8,D2
 	LSR.W	#2,D2
 	NOT.B	D2			; $FE or $FD
 	AND.W	#$1FF,D0
-	LEA	RtgSValid,A0
+	LEA	RtgSValid\1,A0
 	CMP.B	(A0,D0.W),D2
 	BEQ.S	.ok
-	BSR	RtgSprDec2
+	BSR	RtgSprDec1b\1
 	ELSE
 	AND.W	#$1FF,D0
-	LEA	RtgSValid,A0
+	LEA	RtgSValid\1,A0
 	TST.B	(A0,D0.W)
 	BNE.S	.ok
-	BSR	RtgSprDec
+	BSR	RtgSprDec\1
 	ENDC
 .ok:	MOVEQ	#0,D2
 	MOVE.W	D0,D2
 	LSL.L	#8,D2
-	RtgBuf	RtgSCache,A0
+	RtgBuf	RtgSCache\1,A0
 	ADD.L	D2,A0
 	ADD.W	D4,A0
 	MOVEQ	#0,D0
 	RTS
 
+	ENDM
+	RTGVDC
 ; ---------------------------------------------------------------------------
 ; RtgCopy: the lines RtgFrame changed, to the framebuffer at the scale, at the
 ; start of an Amiga vertical blank (main loop). All registers kept.
@@ -3637,6 +3701,8 @@ RtgShotKeep:
 RtgShotFr:	DC.L	RtgShotA,RtgShotB,RtgShotC
 
 RtgShotWrite:
+	TST.W	RtgW			; left before the first frame (StRound): no picture yet
+	BEQ	RtgShotX
 	MOVE.L	RtgBm,A0
 	LEA	RtgRI,A1
 	MOVEQ	#12,D0
@@ -3822,6 +3888,9 @@ RtgSumNom:	DC.B	"PROGDIR:rtgsum.bin",0
 ProfRtgEnd:
 
 ; ---------------------------------------------------------------------------
+	IFEQ	NO_SGX
+	INCLUDE	"SgxRtg.asm"		; the SuperGrafx's picture
+	ENDC
 	SECTION	RtgVars,DATA
 RtgSTags:
 RtgSTW:		DC.L	$80000023,0	; SA_Width

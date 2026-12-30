@@ -256,16 +256,67 @@ RomMirror:
 ; in RAM are RAM: the game tests them at reset). Ordinary writes have no test, so
 ; for this card alone the two STZ opcodes go through Sf2STZab / Sf2STZax; the table
 ; entries are put back for any other card.
+; NO_SF2ANY=0: newer 2.5 MB homebrew games pick the 512 KB with STA,
+; and the card doesn't see which instruction wrote. So STA, STX and STY abs go through a test too; Street Fighter II' (known by its
+; vectors) keeps the two it uses, and its speed. A store that switches is over then: its operand may be gone with the old bank.
 	IFEQ	NO_SF2
 Sf2Setup:
 	CLR.W	Sf2Sel
 	MOVE.L	#STZab,Instr+($9C*4)
 	MOVE.L	#STZax,Instr+($9E*4)
+	IFEQ	NO_SF2ANY
+	MOVE.L	#STYab,Instr+($8C*4)
+	MOVE.L	#STAab,Instr+($8D*4)
+	MOVE.L	#STXab,Instr+($8E*4)
+	MOVE.L	#STAay,Instr+($99*4)
+	MOVE.L	#STAax,Instr+($9D*4)
+	ENDC
 	CMP.W	#320,D2
 	BNE.S	.x
 	MOVE.L	#Sf2STZab,Instr+($9C*4)
 	MOVE.L	#Sf2STZax,Instr+($9E*4)
+	IFEQ	NO_SF2ANY
+	MOVE.L	MapROMBase(A3),A0
+	CMP.L	#$BCE1C1E1,$1FF6(A0)	; Street Fighter II'
+	BEQ.S	.x
+	MOVE.L	#Sf2STYab,Instr+($8C*4)
+	MOVE.L	#Sf2STAab,Instr+($8D*4)
+	MOVE.L	#Sf2STXab,Instr+($8E*4)
+	MOVE.L	#Sf2STAay,Instr+($99*4)
+	MOVE.L	#Sf2STAax,Instr+($9D*4)
+	ENDC
 .x:	RTS
+
+	IFEQ	NO_SF2ANY
+; SF2ST name,index (nn = none): the opcode's handler with the card's test before it
+SF2ST:	MACRO
+	CNOP	0,4
+Sf2\1:
+	MOVE.W	(A5),D1
+	ROR.W	#8,D1
+	IFNC	"nn","\2"
+	ADD.W	\2,D1
+	ENDC
+	MOVE.W	D1,D0
+	AND.W	#$1FFC,D0
+	CMP.W	#$1FF0,D0
+	BNE.S	.no\@
+	BSR	Sf2Hit
+	TST.W	D0
+	BNE	Sf2Done
+.no\@:	JMP	\1
+	ENDM
+	SF2ST	STAab,nn
+	SF2ST	STAax,D4
+	SF2ST	STAay,D5
+	SF2ST	STXab,nn
+	SF2ST	STYab,nn
+	SF2ST	STZab,nn
+	SF2ST	STZax,D4
+Sf2Done:
+	ADDQ.L	#2,A5			; switched: the store is done (nothing to write in ROM)
+	NextOP	5
+	ELSE
 
 	CNOP	0,4
 Sf2STZab:
@@ -280,6 +331,7 @@ Sf2STZax:
 	ADD.W	D4,D1
 	BSR.S	Sf2Hit
 	JMP	STZax
+	ENDC
 
 Sf2Hit:	MOVE.W	D1,D0			; D1 = logical address; D0, D1 are free here
 	AND.W	#$1FFC,D0
@@ -293,6 +345,12 @@ Sf2Hit:	MOVE.W	D1,D0			; D1 = logical address; D0, D1 are free here
 	AND.W	#3,D1
 	CMP.W	Sf2Sel,D1
 	BEQ.S	.x
+	IFEQ	NO_SF2ANY
+	BRA.S	.sw
+.x:	MOVEQ	#0,D0			; not a switch
+	RTS
+.sw:
+	ENDC
 	MOVE.W	D1,Sf2Sel
 	MOVEM.L	D3/D7/A0-A1,-(SP)
 	SUB.W	(A2),A5			; the PC as a logical address, as TAM
@@ -326,7 +384,12 @@ Sf2Hit:	MOVE.W	D1,D0			; D1 = logical address; D0, D1 are free here
 	ADD.L	PagRead(A3,D1.W*4),A5
 	LEA	Restas(A3,D1.W*8),A2
 	MOVEM.L	(SP)+,D3/D7/A0-A1
+	IFEQ	NO_SF2ANY
+	MOVEQ	#1,D0			; switched
+	RTS
+	ELSE
 .x:	RTS
+	ENDC
 Sf2Sel:	DC.W	0
 	ENDC
 
@@ -465,12 +528,15 @@ STATUS_RASTER_INT:		EQU $04
 ;STATUS_SPRITEOVERFLOWINT = 0x02;
 ;STATUS_SPRITECOLLISIONINT = 0x01;
 
-readIO_0000_03FF:
+; reads of a VDC; \1 = 2: the SuperGrafx's second VDC (Sgx.asm)
+VDCREAD:	MACRO
+readIO_0000_03FF\1:
 	AND.W	#$0003,D0
-	BEQ.S	read_0000
+	BEQ.S	read_0000\1
+VdcRdIn\1:
 
 	BTST	#1,D0
-	BNE.S	read_0002_3
+	BNE.S	read_0002_3\1
 
 	IFEQ	NO_IOREAD
 	CLR.B	(A4)			; $0001
@@ -479,14 +545,18 @@ readIO_0000_03FF:
 	ENDC
 	RTS
 
-read_0000:
-	MOVE.B	Status(A3),(A4)
+read_0000\1:
+	MOVE.B	Status\1(A3),(A4)
 	AND.B	#$7F,(A4)
-	AND.B	#STATUS_RESET_ALL_INT_REQUEST,Status(A3)
+	AND.B	#STATUS_RESET_ALL_INT_REQUEST,Status\1(A3)
+	IFC	"\1",""
 	BCLR	#1,IRQ_Pending(A3)
 	RTS
+	ELSE
+	BRA	SgxIrq			; (VDC1 may still ask)
+	ENDC
 
-read_0002_3:
+read_0002_3\1:
 ;	ADD.B	#$35,(A4)
 ;	BCLR	#5,(A4)
 	IFEQ	NO_VDCREAD
@@ -494,65 +564,67 @@ read_0002_3:
 ; of $0003, loads the buffer from MARR and then steps MARR. A read gives the buffer, always.
 	BTST	#0,D0
 	BNE.S	.vrHi
-	MOVE.B	VdcBuf+1,(A4)
+	MOVE.B	VdcBuf\1+1,(A4)
 	RTS
-.vrHi:	MOVE.B	VdcBuf,(A4)
-	MOVE.B	VDP_Index(A3),D1
+.vrHi:	MOVE.B	VdcBuf\1,(A4)
+	MOVE.B	VDP_Index\1(A3),D1
 	AND.B	#$1F,D1
 	CMP.B	#2,D1
-	BNE.S	VdcRet
-VdcFetch:
-	MOVE.W	VDP_Regs+(1*2),D1
+	BNE.S	VdcRet\1
+VdcFetch\1:
+	MOVE.W	VDP_Regs\1+(1*2),D1
 	AND.L	#$7FFF,D1
-	MOVE.W	(VRAM,D1.L*2),VdcBuf
-	MOVE.B	(VDP_Regs+(5*2)),D0
+	MOVE.W	(VRAM\1,D1.L*2),VdcBuf\1
+	MOVE.B	(VDP_Regs\1+(5*2)),D0
 	LSR.B	#3,D0
 	AND.W	#$0003,D0
-	ADD.W	(VDP_Sumas.W,PC,D0.W*2),D1
-	MOVE.W	D1,VDP_Regs+(1*2)
-VdcRet:	RTS
-VdcBuf:	DC.W	0
+	ADD.W	(VDP_Sumas\1.W,PC,D0.W*2),D1
+	MOVE.W	D1,VDP_Regs\1+(1*2)
+VdcRet\1:	RTS
+VdcBuf\1:	DC.W	0
 	ENDC
 
 	MOVEQ	#0,D1
-	MOVE.B	VDP_Index(A3),D1
+	MOVE.B	VDP_Index\1(A3),D1
 	AND.W	#$001F,D1
 
 	CMP.W	#2,D1
-	BEQ.s	readVDP_02
+	BEQ.s	readVDP_02\1
 	
 	LSL.W	#1,D1
 	AND.W	#$0001,D0
 	BCHG	#0,D0
 	OR.W	D0,D1
-	MOVE.B	(VDP_Regs.L,D1.W),(A4)
+	MOVE.B	(VDP_Regs\1.L,D1.W),(A4)
 	RTS
 
-readVDP_02:
-	MOVE.W	VDP_Regs+(1*2),D1
+readVDP_02\1:
+	MOVE.W	VDP_Regs\1+(1*2),D1
 	AND.L	#$7FFF,D1
 
 	LSL.L	#1,D1
 	AND.W	#$0001,D0
 	BCHG	#0,D0
 	OR.W	D0,D1
-	MOVE.B	(VRAM,D1.L),(A4)
+	MOVE.B	(VRAM\1,D1.L),(A4)
 
 	BTST	#0,D0
-	BNE.S	readVDP_02_RET		; it should be BEQ, but it is BNE due the previous BCHG #0,D0
+	BNE.S	readVDP_02_RET\1		; it should be BEQ, but it is BNE due the previous BCHG #0,D0
 
-	MOVE.B	(VDP_Regs+(5*2)),D0
+	MOVE.B	(VDP_Regs\1+(5*2)),D0
 	LSR.B	#3,D0
 	AND.W	#$0003,D0
 
-	MOVE.W	VDP_Regs+(1*2),D1
+	MOVE.W	VDP_Regs\1+(1*2),D1
 	AND.W	#$7FFF,D1
-	ADD.W	(VDP_Sumas.W,PC,D0.W*2),D1
+	ADD.W	(VDP_Sumas\1.W,PC,D0.W*2),D1
 	AND.W	#$7FFF,D1
-	MOVE.W	D1,VDP_Regs+(1*2)
-readVDP_02_RET:
+	MOVE.W	D1,VDP_Regs\1+(1*2)
+readVDP_02_RET\1:
 	RTS
 
+	ENDM
+	VDCREAD
 ; -------------------------------------------------------------------
 
 readIO_0400_07FF:
@@ -856,28 +928,31 @@ WriteIO_RET:
 
 ; -------------------------------------------------------------------
 
-writeIO_0000_03FF:
+; writes to a VDC; \1 = 2: the SuperGrafx's second VDC (Sgx.asm)
+VDCWRITE:	MACRO
+writeIO_0000_03FF\1:
 	AND.W	#$0003,D0
 	IFEQ	NO_DOTMIX
-	BEQ	writeIO_0000
+	BEQ	writeIO_0000\1
 	ELSE
-	BEQ.S	writeIO_0000
+	BEQ.S	writeIO_0000\1
 	ENDC
+VdcWrIn\1:
 
 	BTST	#1,D0
-	BEQ.S	WriteIO_RET
+	BEQ.S	WriteIO_RET\1
 
 	AND.W	#$0001,D0
 	MOVEQ	#0,D1
-	MOVE.B	VDP_Index(A3),D1
+	MOVE.B	VDP_Index\1(A3),D1
 	AND.W	#$001F,D1
 	LSL.W	#1,D1
 	BCHG	#0,D0
 	OR.W	D0,D1
-	MOVE.B	(A4),(VDP_Regs.L,D1.W)
+	MOVE.B	(A4),(VDP_Regs\1.L,D1.W)
 	BCHG	#0,D0
 
-	MOVE.B	VDP_Index(A3),D1
+	MOVE.B	VDP_Index\1(A3),D1
 	AND.W	#$001F,D1
 	IFNE	VdcLog
 	JSR	VdcLogW
@@ -885,141 +960,141 @@ writeIO_0000_03FF:
 	IFEQ	NO_RTG
 	CMP.W	#$0005,D1
 	BNE.S	.noCR
-	JSR	RtgCRLog		; RTG: control register writes per line
+	JSR	RtgCRLog\1		; RTG: control register writes per line
 .noCR:
 	IFEQ	NO_DOTMIX
 	CMP.W	#$000A,D1
 	BCS.S	.noHT
 	CMP.W	#$000B,D1
 	BHI.S	.noHT
-	JSR	RtgHTLog		; RTG: horizontal timing writes per line
+	JSR	RtgHTLog\1		; RTG: horizontal timing writes per line
 .noHT:
 	ENDC
 	ENDC
 	CMP.W	#$0002,D1
-	BEQ.S	writeVDP_02
+	BEQ.S	writeVDP_02\1
 	IFEQ	NO_VDCREAD
 	CMP.W	#$0001,D1
 	BNE.S	.noR1
 	TST.W	D0
-	BNE	VdcFetch		; MARR high byte: the buffer loads
+	BNE	VdcFetch\1		; MARR high byte: the buffer loads
 	RTS
 .noR1:
 	ENDC
 	CMP.W	#$0007,D1
 	IFEQ	NO_VDCDMA&NO_VDCREAD
-	BEQ	writeVDP_07
+	BEQ	writeVDP_07\1
 	ELSE
-	BEQ.S	writeVDP_07
+	BEQ.S	writeVDP_07\1
 	ENDC
 	CMP.W	#$0008,D1
 	IFEQ	NO_VDCDMA&NO_VDCREAD
-	BEQ	writeVDP_08
+	BEQ	writeVDP_08\1
 	ELSE
-	BEQ.S	writeVDP_08
+	BEQ.S	writeVDP_08\1
 	ENDC
 	IFEQ	NO_VDCDMA
 	CMP.W	#$0012,D1
-	BEQ	writeVDP_12
+	BEQ	writeVDP_12\1
 	CMP.W	#$0013,D1
-	BEQ	writeVDP_13
+	BEQ	writeVDP_13\1
 	ENDC
 	RTS
 
-writeIO_0000:
+writeIO_0000\1:
 	MOVE.B	(A4),D0
 	AND.B	#$1F,D0
-	MOVE.B	D0,VDP_Index(A3)
+	MOVE.B	D0,VDP_Index\1(A3)
 	RTS
 
-writeVDP_02:
+writeVDP_02\1:
 	TST.W	D0
 	IFEQ	NO_VDCREAD
-	BEQ	WriteIO_RET
+	BEQ	WriteIO_RET\1
 	ELSE
-	BEQ.S	WriteIO_RET
+	BEQ.S	WriteIO_RET\1
 	ENDC
 	IFEQ	NO_VRAMEND
-	TST.B	VDP_Regs		; MAWR $8000+: no VRAM, the write is lost, MAWR steps
-	BMI.S	writeVDP_02x
+	TST.B	VDP_Regs\1		; MAWR $8000+: no VRAM, the write is lost, MAWR steps
+	BMI.S	writeVDP_02x\1
 	ENDC
 
-	MOVE.W	VDP_Regs,D1
+	MOVE.W	VDP_Regs\1,D1
 	AND.W	#$7FFF,D1
 
-	MOVE.W	VDP_Regs+(2*2),D0
+	MOVE.W	VDP_Regs\1+(2*2),D0
 ;	ROR.W	#8,D0
 	IFNE	DbgProbe
 	ADDQ.W	#1,PrbCpu
-	CMP.W	(VRAM,D1.W*2),D0
+	CMP.W	(VRAM\1,D1.W*2),D0
 	BEQ.S	.prw
 	ADDQ.W	#2,PrbChg
 .prw:
 	ENDC
 	IFEQ	NO_VRAMSAME
-	CMP.W	(VRAM,D1.W*2),D0	; the same value: the tile need not be drawn again
+	CMP.W	(VRAM\1,D1.W*2),D0	; the same value: the tile need not be drawn again
 	BEQ.S	.vsame
 	ENDC
-	MOVE.W	D0,(VRAM,D1.W*2)
+	MOVE.W	D0,(VRAM\1,D1.W*2)
 
 	MOVE.W	D1,D0
 	LSR.W	#4,D0
-	ST	(TabRedef,D0.W)
+	ST	(TabRedef\1,D0.W)
 .vsame:
 
-	MOVE.B	(VDP_Regs+(5*2)),D0
+	MOVE.B	(VDP_Regs\1+(5*2)),D0
 	LSR.B	#3,D0
 	AND.W	#$0003,D0
 
-	ADD.W	(VDP_Sumas.W,PC,D0.W*2),D1
+	ADD.W	(VDP_Sumas\1.W,PC,D0.W*2),D1
 
-	MOVE.W	D1,VDP_Regs
+	MOVE.W	D1,VDP_Regs\1
 	RTS
 	IFEQ	NO_VRAMEND
-writeVDP_02x:
-	MOVE.B	(VDP_Regs+(5*2)),D0
+writeVDP_02x\1:
+	MOVE.B	(VDP_Regs\1+(5*2)),D0
 	LSR.B	#3,D0
 	AND.W	#$0003,D0
-	MOVE.W	VDP_Regs,D1
-	ADD.W	(VDP_Sumas.W,PC,D0.W*2),D1
-	MOVE.W	D1,VDP_Regs
+	MOVE.W	VDP_Regs\1,D1
+	ADD.W	(VDP_Sumas\1.W,PC,D0.W*2),D1
+	MOVE.W	D1,VDP_Regs\1
 	RTS
 	ENDC
 
 
-writeVDP_07:
+writeVDP_07\1:
 	IFNE	NO_SCRLO
 	TST.W	D0
-	BEQ	WriteIO_RET
+	BEQ	WriteIO_RET\1
 	ENDC
 
-	bsr	logScrollXY
+	bsr	logScrollXY\1
 
 	RTS
 
 
-writeVDP_08:
+writeVDP_08\1:
 	IFNE	NO_SCRLO
 	TST.W	D0
-	BEQ	WriteIO_RET
+	BEQ	WriteIO_RET\1
 	ENDC
 
-	bsr	logScrollXY
+	bsr	logScrollXY\1
 
 	RTS
 
 
-logScrollXY:
+logScrollXY\1:
 	IFEQ	NO_SCRLO
 ; Either byte of R7/R8 counts (HuZERO writes only BXR's low byte, every line).
 ; D1.W = 7: a BXR write; the entry's BYR is set so the BG row runs on from the
 ; entry before (only a BYR write reloads the row counter). Else BXR and BYR as
 ; they are (R8 write, frame start).
 	movem.l	d0/d2/a0,-(sp)
-	move.l	ScrollChangesIndex(A3),a0
+	move.l	ScrollChangesIndex\1(A3),a0
 	move.w	ScanLine(A3),d0
 	bne.s	.sl1
-	cmp.l	ScrollChangesNow(A3),a0	; line 0: first entry of the frame?
+	cmp.l	ScrollChangesNow\1(A3),a0	; line 0: first entry of the frame?
 	beq.s	.full
 	bra.s	.upd			; no: entries on line 0 replace each other
 .sl1:
@@ -1053,20 +1128,20 @@ logScrollXY:
 	add.w	d0,d2
 	add.w	-2(a0),d2
 	move.w	d0,(a0)+
-	move.w	VDP_Regs+(7*2),(a0)+
+	move.w	VDP_Regs\1+(7*2),(a0)+
 	move.w	d2,(a0)+
 	bra.s	.done
 .full:	move.w	d0,(a0)+
-	move.l	VDP_Regs+(7*2),(a0)+	; regs 7 + 8
-.done:	move.l	a0,ScrollChangesIndex(A3)
+	move.l	VDP_Regs\1+(7*2),(a0)+	; regs 7 + 8
+.done:	move.l	a0,ScrollChangesIndex\1(A3)
 	move.w	#-1,(a0)
 .skip:	movem.l	(sp)+,d0/d2/a0
 	rts
 .upd:	cmp.w	#7,d1
 	bne.s	.updf
-	move.w	VDP_Regs+(7*2),-4(a0)	; BXR only: the entry's row stays
+	move.w	VDP_Regs\1+(7*2),-4(a0)	; BXR only: the entry's row stays
 	bra.s	.skip
-.updf:	move.l	VDP_Regs+(7*2),-4(a0)
+.updf:	move.l	VDP_Regs\1+(7*2),-4(a0)
 	bra.s	.skip
 	IFEQ	NO_RTG|NO_RTGFIX
 .late:	tst.b	RtgOn			; RTG shows 240 lines: keep changes up to line 239
@@ -1079,7 +1154,7 @@ logScrollXY:
 
 	movem.l	d0/a0,-(sp)
 
-	move.l	ScrollChangesIndex(A3),a0
+	move.l	ScrollChangesIndex\1(A3),a0
 
 	move.w	ScanLine(A3),d0
 	beq.s	.insertScrollChange
@@ -1100,9 +1175,9 @@ logScrollXY:
 .insertScrollChange:
 	move.w	d0,(a0)+
 .update:
-	move.l	VDP_Regs+(7*2),(a0)+	; store regs 7 + 8
+	move.l	VDP_Regs\1+(7*2),(a0)+	; store regs 7 + 8
 
-	move.l	a0,ScrollChangesIndex(A3)
+	move.l	a0,ScrollChangesIndex\1(A3)
 
 	move.w	#-1,(a0)
 .skipScrollChange:
@@ -1110,7 +1185,7 @@ logScrollXY:
 	rts
 
 .updateScrollChange:
-	move.l	VDP_Regs+(7*2),-4(a0)	; store regs 7 + 8
+	move.l	VDP_Regs\1+(7*2),-4(a0)	; store regs 7 + 8
 	bra.s	.skipScrollChange
 	IFEQ	NO_RTG|NO_RTGFIX
 .late:	tst.b	RtgOn			; RTG shows 240 lines: keep changes up to line 239
@@ -1125,6 +1200,8 @@ logScrollXY:
 
 
 
+	ENDM
+	VDCWRITE
 ; -------------------------------------------------------------------
 
 writeIO_0400_07FF:
@@ -1490,37 +1567,39 @@ VDP_Pal:	DS.W	512
 ; -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
 
 
+; the VDC's DMAs and vblank; \1 = 2: the SuperGrafx's second VDC (Sgx.asm)
+VDCDMA:	MACRO
 	IFEQ	NO_VDCDMA
-writeVDP_13:				; SATB: one SAT copy at the next vblank
+writeVDP_13\1:				; SATB: one SAT copy at the next vblank
 	TST.W	D0
-	BEQ	WriteIO_RET
-	ST	SatbPend
+	BEQ	WriteIO_RET\1
+	ST	SatbPend\1
 	RTS
 
-writeVDP_12:				; LENR high byte starts the VRAM-VRAM DMA,
+writeVDP_12\1:				; LENR high byte starts the VRAM-VRAM DMA,
 	TST.W	D0			; which runs in the vblank
-	BEQ	WriteIO_RET
+	BEQ	WriteIO_RET\1
 	MOVE.W	ScanLine(A3),D0
-	CMP.W	VblLine,D0
-	BCC.S	VdmaRun
-	ST	VdmaPend
+	CMP.W	VblLine\1,D0
+	BCC.S	VdmaRun\1
+	ST	VdmaPend\1
 	RTS
 
 ; All at once: the words of the copy cost the CPU no time here. Afterwards SOUR and
 ; DESR have run on and LENR = $FFFF, as on the VDC; DCR bit 2/3: count down.
-VdmaRun:
+VdmaRun\1:
 	MOVEM.L	D0-D4/A0,-(SP)
-	CLR.B	VdmaPend
-	LEA	VRAM,A0
-	MOVE.W	VDP_Regs+($10*2),D0
-	MOVE.W	VDP_Regs+($11*2),D1
-	MOVE.W	VDP_Regs+($12*2),D2
+	CLR.B	VdmaPend\1
+	LEA	VRAM\1,A0
+	MOVE.W	VDP_Regs\1+($10*2),D0
+	MOVE.W	VDP_Regs\1+($11*2),D1
+	MOVE.W	VDP_Regs\1+($12*2),D2
 	MOVEQ	#1,D3
-	BTST	#2,VDP_Regs+1+($0F*2)
+	BTST	#2,VDP_Regs\1+1+($0F*2)
 	BEQ.S	.s
 	MOVEQ	#-1,D3
 .s:	MOVEQ	#1,D4
-	BTST	#3,VDP_Regs+1+($0F*2)
+	BTST	#3,VDP_Regs\1+1+($0F*2)
 	BEQ.S	.lp
 	MOVEQ	#-1,D4
 .lp:	TST.W	D1			; DESR $8000+: no VRAM there
@@ -1529,7 +1608,7 @@ VdmaRun:
 	MOVE.W	(A0,D0.W*2),(A0,D1.W*2)
 	MOVE.W	D1,-(SP)
 	LSR.W	#4,D1
-	ST	(TabRedef,D1.W)
+	ST	(TabRedef\1,D1.W)
 	MOVE.W	(SP)+,D1
 	IFNE	DbgProbe
 	ADDQ.W	#1,PrbDma
@@ -1537,12 +1616,12 @@ VdmaRun:
 .nx:	ADD.W	D3,D0
 	ADD.W	D4,D1
 	DBF	D2,.lp
-	MOVE.W	D0,VDP_Regs+($10*2)
-	MOVE.W	D1,VDP_Regs+($11*2)
-	MOVE.W	#$FFFF,VDP_Regs+($12*2)
-	BTST	#1,VDP_Regs+1+($0F*2)
+	MOVE.W	D0,VDP_Regs\1+($10*2)
+	MOVE.W	D1,VDP_Regs\1+($11*2)
+	MOVE.W	#$FFFF,VDP_Regs\1+($12*2)
+	BTST	#1,VDP_Regs\1+1+($0F*2)
 	BEQ.S	.q
-	OR.B	#$10,Status(A3)
+	OR.B	#$10,Status\1(A3)
 	OR.B	#IRQ1_INT,IRQ_Pending(A3)
 .q:	MOVEM.L	(SP)+,D0-D4/A0
 	RTS
@@ -1550,46 +1629,48 @@ VdmaRun:
 ; The line loop, on the vblank line, IRQ or no IRQ: the vblank IRQ if it is on,
 ; the SAT copy if R13 was written or DCR bit 4 repeats it (its end IRQ comes
 ; 3 lines later, Mesen: Legendary Axe, line 249 -> 252), the waiting VRAM DMA.
-VdcVblank:
+VdcVblank\1:
 	MOVEM.L	D0/D1/A0/A1,-(SP)
-	BTST	#3,VDP_Regs+1+(5*2)
+	BTST	#3,VDP_Regs\1+1+(5*2)
 	BEQ.S	.nvi
-	OR.B	#STATUS_VBLANK_INT,Status(A3)
+	OR.B	#STATUS_VBLANK_INT,Status\1(A3)
 	OR.B	#IRQ1_INT,IRQ_Pending(A3)
-.nvi:	TST.B	SatbPend
+.nvi:	TST.B	SatbPend\1
 	BNE.S	.sat
-	BTST	#4,VDP_Regs+1+($0F*2)
+	BTST	#4,VDP_Regs\1+1+($0F*2)
 	BEQ.S	.nsat
-.sat:	CLR.B	SatbPend
-	LEA	VRAM,A0			; from word SATB on, wrapping at the end of VRAM
-	MOVE.W	VDP_Regs+($13*2),D1
-	LEA	SpriteCoor,A1
+.sat:	CLR.B	SatbPend\1
+	LEA	VRAM\1,A0			; from word SATB on, wrapping at the end of VRAM
+	MOVE.W	VDP_Regs\1+($13*2),D1
+	LEA	SpriteCoor\1,A1
 	MOVE.W	#(256)-1,D0
 .sl:	AND.W	#$7FFF,D1
 	MOVE.W	(A0,D1.W*2),(A1)+
 	ADDQ.W	#1,D1
 	DBF	D0,.sl
-	MOVE.B	#4,SatbWait		; (this line counts)
-.nsat:	TST.B	VdmaPend
+	MOVE.B	#4,SatbWait\1		; (this line counts)
+.nsat:	TST.B	VdmaPend\1
 	BEQ.S	.x
-	BSR	VdmaRun
+	BSR	VdmaRun\1
 .x:	MOVEM.L	(SP)+,D0/D1/A0/A1
 	RTS
 
 	IFEQ	NO_VDLATE
-RrLine:	DC.W	-1
-VdLate:	DC.W	-1
+RrLine\1:	DC.W	-1
+VdLate\1:	DC.W	-1
 	ENDC
 	IFEQ	NO_VDMID|NO_VDLATE
-VdMid:	DC.W	0		; (byte used)
+VdMid\1:	DC.W	0		; (byte used)
 	ENDC
-VblLine:	DC.W	251
-SatbPend:	DC.B	0
-VdmaPend:	DC.B	0
-SatbWait:	DC.B	0
+VblLine\1:	DC.W	251
+SatbPend\1:	DC.B	0
+VdmaPend\1:	DC.B	0
+SatbWait\1:	DC.B	0
 	CNOP	0,2
 	ENDC
 
+	ENDM
+	VDCDMA
 ; -------------------------------------------------------------------
 
 	CNOP	0,8

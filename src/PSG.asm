@@ -842,6 +842,9 @@ PSGTwinNew:	DS.B	1		; voices to restart together (bit per voice)
 PSGTwinOn:	DC.B	TwinTest-1	; 0 = no twins (the Sound menu's tick: PonPrefs, TwinPick; EMBED builds: on unless TwinTest)
 	EVEN
 PSGVoicePer:	DS.W	4		; the period each voice was given
+	IFNE	PSGTAIL
+PSGVoiceTail:	DS.B	4		; the voice played noise or samples last: its next tone restarts it
+	ENDC
 	ENDC
 	IFEQ	NO_PSGOVER
 PSGShare:	DS.B	6		; summed on the shared voice this frame
@@ -1009,7 +1012,19 @@ PSGVoiceTone:
 	MOVE.W	(PSGLevLen.W,PC,D3.W*2),4(A1)	; AUDxLEN
 	MOVE.W	D2,6(A1)		; AUDxPER
 	IFEQ	NO_PSG6|NO_PSGTWIN
+	IFNE	PSGTAIL
+	MOVE.W	D2,D0
+	TST.B	(PSGVoiceTail.L,D7.W)
+	BEQ.S	.nt
+	SF	(PSGVoiceTail.L,D7.W)	; the voice still plays a long block (noise, samples): the new period and volume
+	BSET	D7,PSGTwinNew		; count at once, the new wave only when the block ends, so what is left of it would
+	CMP.W	(PSGVoicePer.L,D7.W*2),D0	; sound slowed down at the note's volume, 30 ms or more. The chip changes at
+	BCC.S	.nt			; once: PSGUpdate restarts the voice (after its current sample: the longer period)
+	MOVE.W	(PSGVoicePer.L,D7.W*2),D0
+.nt:	MOVE.W	D0,(PSGVoicePer.L,D7.W*2)
+	ELSE
 	MOVE.W	D2,(PSGVoicePer.L,D7.W*2)
+	ENDC
 	ENDC
 	MOVE.W	D1,8(A1)		; AUDxVOL
 	IFNE	PSGLog
@@ -1028,13 +1043,27 @@ PSGVoiceTone:
 ; Noise ($0807 bit 7, channels 4/5): the PSG steps its LFSR every
 ; (31 - NF) * 64 clocks at 3.58 MHz (NF = 31: 32 clocks), Mesen's rate.
 ; Paula plays PSGNoise at that rate (minimum period 124 = 28.6 kHz, so
-; NF 30/31 sound alike), one vblank's worth of samples from a new offset
+; NF 30/31 play too slowly: the chip spreads their power up to 56 and 28 kHz,
+; Paula puts all of it under 14.3 kHz, so the volume goes down by the root of the
+; rates' ratio and what is heard is as loud as the chip's; NO_PSGNGAIN=1: full
+; volume, 6 and 3 dB too much, 3.2.1), one vblank's worth of samples from a new offset
 ; each vblank: no short loop to hear, and the voice is free again within
 ; a frame. A0 = channel registers, A1 = AUDx, D1 = volume.
 PSGVoiceNoise:
 	MOVEQ	#$1F,D2
 	AND.B	7(A0),D2
 	EOR.B	#$1F,D2
+	IFEQ	NO_PSGNGAIN
+	CMP.B	#1,D2
+	BHI.S	.vol			; NF 29 and below: Paula plays the chip's own rate
+	BEQ.S	.v30
+	MULU.W	#130,D1			; NF 31: sqrt(28.6 / 111.9) = 0.506, in 256ths
+	BRA.S	.vr
+.v30:	MULU.W	#183,D1			; NF 30: sqrt(28.6 / 55.9) = 0.715
+.vr:	ADD.W	#128,D1
+	LSR.W	#8,D1
+.vol:
+	ENDC
 	LSL.W	#6,D2
 	BNE.S	.per
 	MOVEQ	#32,D2
@@ -1059,6 +1088,10 @@ PSGVoiceNoise:
 	MOVE.W	D3,4(A1)
 	MOVE.W	D2,6(A1)
 	MOVE.W	D1,8(A1)
+	IFNE	PSGTAIL&1
+	ST	(PSGVoiceTail.L,D7.W)	; (PSGVoiceTone)
+	MOVE.W	D2,(PSGVoicePer.L,D7.W*2)
+	ENDC
 	IFNE	PSGLog
 	MOVE.W	D3,D4
 	BSR	PSGShadowSet
@@ -1243,6 +1276,10 @@ PSGDdaCheckStop:
 	MOVE.W	D0,$9A(A6)
 	MOVE.W	D0,$9C(A6)
 	ST	(PSGVoiceDdaCh.L,D7.W)
+	IFNE	PSGTAIL&2
+	ST	(PSGVoiceTail.L,D7.W)	; (PSGVoiceTone)
+	MOVE.W	PSGDdaPer,(PSGVoicePer.L,D7.W*2)
+	ENDC
 .ret:	RTS
 
 ; A0 = channel registers, A1 = AUDx, D1 = volume, D6 = channel, D7 = voice.
@@ -1378,6 +1415,22 @@ PSGVoiceShared:
 	LSL.W	#3,D0
 	ADD.W	D0,A0
 	BSR	PSGAtten
+	IFEQ	NO_PSGNGAIN
+	CMP.W	#4,D6
+	BCS.S	.sv1
+	MOVE.B	7(A0),D0
+	BPL.S	.sv1			; not noise
+	AND.B	#$1F,D0
+	CMP.B	#30,D0
+	BCS.S	.sv1
+	BEQ.S	.sv30
+	MULU.W	#96,D1			; NF 31 at this voice's 15.6 kHz: sqrt(15.6 / 111.9) = 0.374 (PSGVoiceNoise)
+	BRA.S	.svr
+.sv30:	MULU.W	#135,D1			; NF 30: sqrt(15.6 / 55.9) = 0.528
+.svr:	ADD.W	#128,D1
+	LSR.W	#8,D1
+.sv1:
+	ENDC
 	ADD.W	D1,PSGShVol
 .sv2:	MOVE.W	D1,(PSGShV.L,D6.W*2)	; one snapshot: the game may write a volume in between (this runs in the vblank)
 	MOVEQ	#0,D1

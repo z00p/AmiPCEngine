@@ -1,8 +1,41 @@
 # Changes from Juan's v0.5
 
 AmiPCEngine is built from the sources of AmiPC-Engine v0.5 (June 1st,
-2021) by Juan Antonio Gomez Galvez. This file lists what changed for the
-user, grouped. His v0.3 preview (Aminet, 2020) had fewer features still.
+2021) by Juan Antonio Gomez Galvez. This file lists what has
+changed since then. His v0.3 preview (Aminet, 2020) had fewer features
+than v0.5.
+
+## New in 4.0 Preview
+
+This is a preview: the first version that runs SuperGrafx games.
+
+- SuperGrafx games run on RTG and AGA: 1941 - Counter Attack,
+  Aldynes, Battle Ace, Daimakaimura and Madou King Granzort. On an
+  A1200 with a PiStorm, all five ran at full speed on RTG. On AGA
+  we've played Aldynes and Darius Plus, but haven't measured the
+  speed.
+- A new selector next to the ROM size sets the console: PC Engine or
+  SuperGrafx. Insert sets it for you when it recognises one of the
+  five games, or when the file name ends in .sgx. You can change it
+  yourself before Power ON.
+- Save states work for SuperGrafx games. A state only loads on the
+  console it was saved on.
+- Add SGX after the game's name in the Shell, or as a ToolType, to
+  start it as a SuperGrafx game.
+- Paula: drums and explosions in HuCard games sound cleaner. When a
+  drum went from its hiss to its thump, the end of the hiss used to
+  play on over the thump, slowed down and too loud. You can hear the
+  difference in 1941, Out Run and TwinBee. The fastest hiss is also
+  a little quieter, closer to the real console.
+- On AGA, the menu sits in the middle of the screen when you come back
+  from a 60 Hz game. It used to sit too low.
+- 2.5 MB homebrew games now play their sampled sounds and speech
+  properly. Some of them played noise instead.
+- Darius Plus runs on both consoles and starts as a PC Engine game.
+  For less flicker, set the selector to SuperGrafx, then click Power
+  ON.
+- On AGA, Darius Plus scrolls up and down more smoothly. Most of the
+  picture used to be redrawn at every step.
 
 ## New in 3.2.1
 

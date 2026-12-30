@@ -162,6 +162,9 @@ NO_PSG6=0
 	IFND	NO_PSGNOISE	; 1 = PSG noise (channels 4/5, $0807) not played
 NO_PSGNOISE=0
 	ENDC
+	IFND	NO_PSGNGAIN	; 1 = the two fastest noise rates (NF 30, 31: 56 and 112 kHz) at full volume on Paula, which plays them at 28.6 kHz at most: 6 and 3 dB too much (3.2.1); 0 = turned down by the root of the rates' ratio
+NO_PSGNGAIN=0
+	ENDC
 	IFND	NO_PSGDDA	; 1 = PSG DDA (direct sample) writes not played
 NO_PSGDDA=0
 	ENDC
@@ -319,6 +322,12 @@ NO_BLENDTRUNC=0
 	IFND	NO_SF2	; 1 = no Street Fighter II' mapper: a card over 1 MB fills DirMappers past its end
 NO_SF2=0
 	ENDC
+	IFND	NO_SGXPLP	; SuperGrafx games: 1 = an IRQ waiting when PLP clears I waits for the next line; 0 = after one more instruction, as the 6280
+NO_SGXPLP=0
+	ENDC
+	IFND	NO_SF2ANY	; 1 = a 2.5 MB card switches banks on STZ only (3.2.1); 0 = on every absolute store, as the card does
+NO_SF2ANY=0
+	ENDC
 	IFND	NO_POPRAM	; 1 = no 32 KB RAM at banks $40-$43 on the Populous card
 NO_POPRAM=0
 	ENDC
@@ -405,6 +414,9 @@ NO_PSGSIDE=0
 	ENDC
 	IFND	NO_PSGTWIN	; 1 = a centred channel plays on one Paula voice, so one speaker (2.5.1); 0 = it also takes a free voice on the other side, both restarted together (on unless the Sound menu's tick is off, NO_TWINTICK)
 NO_PSGTWIN=0
+	ENDC
+	IFND	PSGTAIL		; a Paula voice that goes from a long block to a tone starts it at once, as the chip does: 1 = from noise, 2 = from samples (DDA, the shared voice), 3 = both; 0 = what is left of the block plays on at the tone's period and volume first (3.2.1: 1941's rough drums)
+PSGTAIL=3*(1-(NO_PSG6|NO_PSGTWIN))	; (it restarts a voice as a new pair)
 	ENDC
 	IFND	NO_TWINBUSY	; 1 = a twin can go to a channel whose DDA stream is still playing out its queue after the DDA bit went off (Twin Tick 525: two voices then take turns on one queue, garbled drums in Blazing Lazers); 0 = not
 NO_TWINBUSY=0
@@ -605,8 +617,14 @@ NO_VBLPAD1=0
 	IFND	NO_REL32	; 1 = 3.1 version texts
 NO_REL32=0
 	ENDC
+	IFND	NO_MENUMID	; 1 = the native menu's screen at 0,0 as in 3.2.1 (on the 60 Hz screen a game leaves 23 lines above, 6 below); 0 = in the middle (MenuPlace)
+NO_MENUMID=0
+	ENDC
 	IFND	NO_REL321	; 1 = 3.2 version texts
 NO_REL321=0
+	ENDC
+	IFND	NO_REL40	; 1 = 3.2.1 version texts
+NO_REL40=0
 	ENDC
 	IFND	RTGCONS		; the default RTG colours, 1 = Console: through a colour matrix (less saturated, blue weaker, 2.7); 0 = straight RGB levels (2.6)
 RTGCONS=1
@@ -837,6 +855,9 @@ StDiag=0
 	IFND	InsTest		; StMenu + MenuAuto test builds: failed Inserts and failed writes, then Continue, step by step -> PROGDIR:stmenu.txt
 InsTest=0
 	ENDC
+	IFND	ConTest		; StMenu + MenuAuto test builds: the menu's Console (PC Engine / SuperGrafx) step by step -> PROGDIR:stmenu.txt
+ConTest=0
+	ENDC
 	IFND	StMenu		; MenuAuto test builds: Insert PCE:auto1.pce, then the States menu's items in turn -> PROGDIR:stmenu.txt
 StMenu=0
 	ENDC
@@ -892,6 +913,12 @@ CopScrollSlack=176+(224*12)+8	; every colour entry: WAIT + WAIT over line 255 + 
 CopScrollSlack=176
 	ENDC
 CopScrollMax=(320*2*76)+CopScrollSlack
+	IFND	NO_SGX	; 1 = no SuperGrafx (Sgx.asm, SgxRtg.asm)
+NO_SGX=0
+	ENDC
+	IFND	SgxForce	; test builds: 1 = every HuCard runs on a SuperGrafx
+SgxForce=0
+	ENDC
 	IFND	AutoExit	; test runs: exit after this many frames, write PROGDIR:AmiPCE.result
 AutoExit=0
 	ENDC
@@ -984,7 +1011,11 @@ NF_Menu:
 	IFEQ	NO_REL31
 	IFEQ	NO_REL32
 	IFEQ	NO_REL321
+	IFEQ	NO_REL40
+	DC.B	"$VER:AmiPC-Engine Emulator v4.0 Preview (30.12.26)",0,0
+	ELSE
 	DC.B	"$VER:AmiPC-Engine Emulator v3.2.1 (25.12.26)",0,0
+	ENDC
 	ELSE
 	DC.B	"$VER:AmiPC-Engine Emulator v3.2 (14.12.26)",0,0
 	ENDC
@@ -1097,6 +1128,9 @@ EmulatorStart:
 
 ; -=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-
 
+	IFEQ	NO_SGX
+	JSR	SgxPrep			; a SuperGrafx game? (changes the I/O code: before the caches are cleared)
+	ENDC
 ; ---------------------------------------=> Clear Caches.
 	MOVE.L	$4.W,A6
 	JSR	-$27C(A6)	; ClearCacheU
@@ -1184,6 +1218,9 @@ RestartGame:
 	ENDC
 	IFEQ	NO_BGLINE|NO_BGMASK
 	JSR	BgLogInit
+	ENDC
+	IFEQ	NO_SGX
+	JSR	SgxInit
 	ENDC
 
 
@@ -1390,7 +1427,17 @@ BUC:
 	ENDC
 	ENDC
 	ENDC
+	IFEQ	NO_SGX
+	TST.B	SgxOn
+	BEQ.S	.pce
+	JSR	PCE_StartS		; both VDCs
+	BRA.S	.sgx
+.pce:
+	ENDC
 	BSR	PCE_Start
+	IFEQ	NO_SGX
+.sgx:
+	ENDC
 	IFEQ	NO_PSGWAVE
 	IFEQ	NO_PSGDDA
 	JSR	PSGDdaFrame	; this frame's DDA samples into the play queues
@@ -1421,7 +1468,17 @@ BUC:
 	IFEQ	NO_RTG
 	TST.B	RtgOn
 	BEQ.S	.agaDraw
+	IFEQ	NO_SGX
+	TST.B	SgxOn
+	BEQ.S	.rtgPce
+	JSR	RtgFrameS
+	BRA.S	.rtgSgx
+.rtgPce:
+	ENDC
 	JSR	RtgFrame		; RTG: the whole frame in fast RAM, no AGA drawing
+	IFEQ	NO_SGX
+.rtgSgx:
+	ENDC
 	IFNE	DbgRows
 	JSR	DbgLapRtg
 	ENDC
@@ -3800,8 +3857,8 @@ gemmy:
 
 
 	IFNE	OnlyAGA
-	IFNE	AGC|DbgRows|PSGLog
-	JSR	PonePaleta_AGA		; (AGC.asm or DbgRows.asm or the PSG log in the hunk: out of BSR range)
+	IFNE	AGC|DbgRows|PSGLog|PSGTAIL
+	JSR	PonePaleta_AGA		; (AGC.asm, DbgRows.asm, the PSG log or PSGTAIL in the hunk: out of BSR range)
 	ELSE
 	BSR	PonePaleta_AGA
 	ENDC

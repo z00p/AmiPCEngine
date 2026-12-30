@@ -1,12 +1,13 @@
 ; Lupa.asm - a game named at start (launchers such as Lupa, the Shell, a HuCard project icon).
 ;   AmiPCEngine [ROM] [AGA|RTG] [ONEGAME] [MENU] [PROFILE=030|FAST|AUTO] [RTGMODE=..] [SCANLINES=..]
-;   [SOUNDMIX] [PLAINNTSC] (read by RtgCliArg; here they are only kept from being the ROM)
+;   [SOUNDMIX] [PLAINNTSC] (read by RtgCliArg; here they are only kept from being the ROM) [SGX]
 ; ROM: the first word that is not a keyword (or any "quoted" word); from Workbench, a project
 ; icon whose default tool is the program (sm_ArgList[1]). It is loaded as Insert would and
 ; powered on at once; MENU: loaded, the menu stays. ONEGAME: leaving the game (Esc, Help,
 ; both CD32 shoulders) quits the program after the backup RAM save, and a ROM that can't be
 ; loaded quits it with 10 once the error is shown. AGA / RTG: the display for this run, over
 ; the RTG ToolType. A project icon's ToolTypes may hold AGA, ONEGAME, MENU, PROFILE= too.
+; SGX (word or ToolType): the ROM is a SuperGrafx game, as if Console had been set to it.
 ; Return codes: 0 the user quit, 5 ran with a fallback (RTG asked for but not available,
 ; PROFILE=030: this program has one profile), 10 the ROM could not be loaded (ONEGAME),
 ; 20 this Amiga can't run it (no AGA, no 68020).
@@ -38,6 +39,9 @@ LupaArgs:
 .tab:	DC.W	.aga-.tab,.rtg-.tab,.one-.tab,.menu-.tab,.prof-.tab
 	DC.W	.val-.tab,.val-.tab,.val-.tab,.val-.tab
 	DC.W	.next-.tab,.next-.tab	; SOUNDMIX, PLAINNTSC: RtgCliArg's words, not a file name
+	IFEQ	NO_SGX
+	DC.W	.sgx-.tab
+	ENDC
 	IFNE	AHI
 	DC.W	.val-.tab		; AHIMODE (RtgCliArg's too)
 	ENDC
@@ -47,6 +51,10 @@ LupaArgs:
 	BRA	.next
 .one:	ST	LupaOne
 	BRA	.next
+	IFEQ	NO_SGX
+.sgx:	ST	LupaSgx
+	BRA	.next
+	ENDC
 .menu:	ST	LupaMenu
 	BRA	.next
 .prof:	MOVE.L	A1,D0
@@ -143,6 +151,11 @@ LupaWB:
 	LEA	LupaKMenu(PC),A1
 	BSR.S	.find
 	SNE	LupaMenu
+	IFEQ	NO_SGX
+	LEA	LupaKSgx(PC),A1
+	BSR.S	.find
+	SNE	LupaSgx
+	ENDC
 	LEA	LupaKProf(PC),A1
 	BSR.S	.find
 	BEQ.S	.t2
@@ -351,6 +364,9 @@ LupaTestOn:
 LupaKeys:	DC.B	"AGA",0,"RTG",0,"ONEGAME",0,"MENU",0,"PROFILE",0
 		DC.B	"PREFS",0,"P",0,"RTGMODE",0,"SCANLINES",0
 		DC.B	"SOUNDMIX",0,"PLAINNTSC",0
+	IFEQ	NO_SGX
+		DC.B	"SGX",0
+	ENDC
 	IFNE	AHI
 		DC.B	"AHIMODE",0
 	ENDC
@@ -359,11 +375,17 @@ LupaKAga:	DC.B	"AGA",0
 LupaKOne:	DC.B	"ONEGAME",0
 LupaKMenu:	DC.B	"MENU",0
 LupaKProf:	DC.B	"PROFILE",0
+	IFEQ	NO_SGX
+LupaKSgx:	DC.B	"SGX",0
+	ENDC
 LupaIconNom:	DC.B	"icon.library",0
 LupaDisp:	DC.B	0		; 0 as the icon / prefs say, 1 AGA, 2 RTG
 LupaAskRtg:	DC.B	0		; RTG wanted when RtgStart looked
 LupaOne:	DC.B	0		; ONEGAME
 LupaMenu:	DC.B	0		; MENU
+	IFEQ	NO_SGX
+LupaSgx:	DC.B	0		; SGX: the ROM named at start
+	ENDC
 LupaDone:	DC.B	0
 LupaParsed:	DC.B	0		; LupaArgs ran (the menu program, not an EMBED build)
 LupaErr:	DC.B	0		; Insert's loading code met an error

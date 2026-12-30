@@ -1,16 +1,19 @@
 AmiPCEngine @VERSION@
 =====================
 
-A PC Engine / TurboGrafx-16 emulator for AGA Amigas, by Juan Antonio
-Gomez Galvez and z00p, in 68020+ assembly.
+A PC Engine / TurboGrafx-16 and SuperGrafx emulator for AGA Amigas,
+by Juan Antonio Gomez Galvez and z00p, in 68020+ assembly.
+
+This is a preview version. SuperGrafx support is new, so please report
+anything that goes wrong (section 10).
 
 AmiPCEngine takes over the machine while a game runs and drives the
 Amiga's custom chips directly (or a Picasso96 screen, see RTG below).
 Esc returns to the menu.
 
-You need HuCard images (.pce files) of your own. None are included.
-They have to be copies you may legally have, for example dumps of
-cards you own, or homebrew games whose authors allow it.
+You need HuCard images (.pce or .sgx files) of your own. None are
+included. They have to be copies you may legally have, for example
+dumps of cards you own, or homebrew games whose authors allow it.
 
 
 Contents
@@ -142,7 +145,8 @@ From a Shell: AGA RTG   (the word RTG, as the ToolType)
 Starting a game straight away (from a Shell, a script or a game
 launcher such as Lupa):
 
-  AGA [HuCard] [AGA|RTG] [ONEGAME] [MENU] [PROFILE=030|FAST|AUTO]
+  AGA [HuCard] [AGA|RTG] [ONEGAME] [MENU] [SGX]
+      [PROFILE=030|FAST|AUTO]
 
   HuCard     the file to load: the first word that isn't one of
              these, or a "quoted" name (with spaces). It is loaded as
@@ -154,6 +158,8 @@ launcher such as Lupa):
              back to the launcher. A HuCard that can't be loaded
              shows the error, then quits.
   MENU       load the HuCard but stay in the menu.
+  SGX        (4.0) run the HuCard as a SuperGrafx game. The five
+             SuperGrafx games are recognised without it.
   PROFILE=   accepted for launchers that use it; this program has
              one profile (030 still runs, with return code 5).
 
@@ -162,7 +168,7 @@ launcher such as Lupa):
 
 A HuCard project icon whose default tool is the AGA program (with its
 full path) works the same way, and its ToolTypes may hold RTG, AGA,
-ONEGAME and MENU.
+ONEGAME, MENU and SGX.
 
 Return codes (for scripts and launchers): 0 normal, 5 ran with a
 fallback (RTG asked for but not available, or PROFILE=030), 10 the
@@ -218,7 +224,7 @@ shows all of them.
 4. The menu
 -----------
 Insert         opens a file requester on the Homebrew drawer. Pick a
-               .pce file. A 512-byte copier header is skipped. XPK
+               .pce or .sgx file. A 512-byte copier header is skipped. XPK
                files are unpacked if xpkmaster.library is there.
                A .cue file loads a CD-ROM game (see CD-ROM in 7).
 Power ON       starts the game from the beginning.
@@ -230,6 +236,12 @@ Exit           back to Workbench, after "Are you sure to Quit?"
 Help Page      a summary of the keys and pads.
 Backup RAM     the game's save file: "No save file yet", "Save file
                found", "Save file loaded" or "Game saved".
+Console        (4.0) the selector next to the ROM size: PC Engine or
+               SuperGrafx, for the next Power ON. Insert sets it for
+               you (see SuperGrafx in section 7). If you change it,
+               the game has to start again, so Continue is greyed
+               out. The selector is greyed out when no game is in,
+               and for CD games.
 Screen         NTSC (60Hz, the default) or PAL (50Hz, 5/6 speed), for
                the next Power ON or Continue (see section 3).
 Display        AGA, or on RTG the mode the game is shown in (such as
@@ -321,6 +333,8 @@ and ADPCM were, the CD RAM and the Arcade Card's 2 MB (packed): a
 state file is about 450 KB, about 1 MB for a game that fills the card
 (Strider), and saving one needs about 2.5 MB of free memory for a
 moment. A state is refused for another disc or another System Card.
+A HuCard's state only loads on the console it was saved on: if you see
+"State of another console!", change the console selector first.
 
 
 5. Controllers and keys
@@ -415,6 +429,25 @@ Tested
     a CD32, RTG boards other than the PiStorm's.
   Not all games work.
 
+SuperGrafx (4.0)
+  The SuperGrafx is a PC Engine with a second graphics chip. Five games
+  need one: 1941 - Counter Attack, Aldynes, Battle Ace, Daimakaimura
+  and Madou King Granzort.
+  * Insert recognises these five, and any file whose name ends in
+    .sgx, and sets the console selector (next to the ROM size) to
+    SuperGrafx. If it doesn't recognise your copy, set the selector
+    yourself.
+  * Leave other games on PC Engine. Some of them, such as Space
+    Harrier, don't expect the second chip.
+  * SuperGrafx games run on RTG and AGA. On an A1200 with a PiStorm we
+    played all five and Darius Plus on RTG, with Paula sound, and the
+    five ran at full speed. On AGA we played Aldynes and Darius Plus,
+    but haven't measured the speed.
+  * SuperGrafx games need more Fast RAM than PC Engine games. If there
+    isn't enough, the program says "Not enough memory: SuperGrafx!".
+  * Darius Plus runs on both consoles and starts as a PC Engine game.
+    Choose SuperGrafx, then Power ON, for less flicker.
+
 CD-ROM
   CD-ROM and Super CD-ROM games load from a CUE sheet with BIN (2352-
   byte sectors) or ISO (2048) files: pick the .cue with Insert, or
@@ -454,8 +487,8 @@ CD-ROM
     A1200. It needs 2 MB more Fast RAM while a CD game runs.
 
 Not supported (there is no code for them)
-  * SuperGrafx games (no second VDC or priority chip).
-  * The sprite overflow and collision flags.
+  * The sprite collision flag, and the sprite overflow flag in PC
+    Engine games.
   * USB pads and keyboards (Poseidon or other USB stacks). The emulator
     stops the OS while a game runs and reads the two joystick ports
     directly, so a USB stack can't run during play. Use a pad in a
@@ -491,6 +524,9 @@ Sound
   above applies to Paula only.
 
 Known faults
+  * With Output: AHI, our A1200 once restarted by itself as 1941 was
+    starting. It hasn't happened again. If it happens to you, please
+    tell us the game and the AHI mode.
   * Parodius Da!: after PLAY SELECT the ship is picked with button I,
     not Run (as on the real console).
   * Games 256 pixels wide look narrow on an RTG screen at plain 2x.
@@ -523,8 +559,8 @@ Known faults
          November, 2.3 on 18 November, 2.4 on 21 November, 2.5
          on 23 November, 2.5.1 on 26 November, 2.6 on 28
          November, 2.7 on 3 December, 3.0 on 10 December, 3.1 on
-         12 December, 3.2 on 14 December and 3.2.1 on 25
-         December.
+         12 December, 3.2 on 14 December, 3.2.1 on 25 December
+         and the 4.0 Preview on 30 December.
 
 In short, the changes from v0.5: the HuC6280 timer, the right CPU
 speed, many game fixes, a new sound engine, an RTG screen and a faster
@@ -538,7 +574,7 @@ replaced the latter in 2020 and stays on Aminet as it is.
 9. Credits
 ----------
   AmiPC-Engine           Juan Antonio Gomez Galvez (GUS Entertainment)
-  Versions 1.0 to 3.2.1  z00p
+  Versions 1.0 to 4.0    z00p
   Web and menu graphics  Multivac
   CD32 pad reading       Afrotechmods / FAmiga
   With thanks to         Zener and Sandman, and reassembler for his
@@ -555,10 +591,10 @@ PC Engine is a trademark of NEC and Hudson Soft, and TurboGrafx-16 of
 NEC. This program is not affiliated with or endorsed by them.
 
 AmiPCEngine is freeware by Juan Antonio Gomez Galvez (GUS
-Entertainment). Versions 1.0 to 3.2.1, by z00p, are community updates
+Entertainment). Versions 1.0 to 4.0, by z00p, are community updates
 made and published with his permission.
 
 Please report a game that misbehaves with its name, whether you used
-AGA or RTG, your machine (CPU, accelerator or
+AGA or RTG, PC Engine or SuperGrafx, your machine (CPU, accelerator or
 emulator, and the RTG board or mode) and what you saw:
   https://github.com/z00p/AmiPCEngine/issues
