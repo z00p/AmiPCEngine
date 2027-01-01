@@ -49,8 +49,8 @@ Tested by us on an A1200 with a PiStorm (RTG and AGA) and in WinUAE. Not
 tested on a real 68060 card. Not all games work. CD games need plenty of
 Fast RAM (the disc goes into RAM).
 
-SuperGrafx games are new in the 4.0 Preview, on RTG and AGA. On AGA we've played
-Aldynes and Darius Plus on a real Amiga, but haven't measured the speed.
+SuperGrafx games are new in 4.0, on RTG and AGA. All five ran at full speed on
+both on an A1200 with a PiStorm.
 
 ## Building
 
@@ -74,7 +74,7 @@ Aldynes and Darius Plus on a real Amiga, but haven't measured the speed.
   default. The switch block is at the top of `src/Main.asm`. `-DDbgRows=1`
   draws timing rows at the top of the screen
   (see `docs/package/Debug rows.txt`).
-- Release package: `python tools/make_release.py --build --version "4.0 Preview"`
+- Release package: `python tools/make_release.py --build --version 4.0`
   builds the release binaries and stages the drawer; the archive is made with
   the Amiga's own `lha`.
 

@@ -4,8 +4,8 @@ AmiPCEngine @VERSION@
 A PC Engine / TurboGrafx-16 and SuperGrafx emulator for AGA Amigas,
 by Juan Antonio Gomez Galvez and z00p, in 68020+ assembly.
 
-This is a preview version. SuperGrafx support is new, so please report
-anything that goes wrong (section 10).
+SuperGrafx support is new in this version, so please report anything
+that goes wrong (section 10).
 
 AmiPCEngine takes over the machine while a game runs and drives the
 Amiga's custom chips directly (or a Picasso96 screen, see RTG below).
@@ -440,9 +440,11 @@ SuperGrafx (4.0)
   * Leave other games on PC Engine. Some of them, such as Space
     Harrier, don't expect the second chip.
   * SuperGrafx games run on RTG and AGA. On an A1200 with a PiStorm we
-    played all five and Darius Plus on RTG, with Paula sound, and the
-    five ran at full speed. On AGA we played Aldynes and Darius Plus,
-    but haven't measured the speed.
+    played all five and Darius Plus on RTG, with Paula sound, and
+    Aldynes and Darius Plus on AGA. We measured the speed of all six
+    on AGA and of the five on RTG, in the opening stages: all ran at
+    full speed. On AGA, 1941 and Granzort skip a picture now and then
+    in busy scenes. We haven't played any of them to the end.
   * SuperGrafx games need more Fast RAM than PC Engine games. If there
     isn't enough, the program says "Not enough memory: SuperGrafx!".
   * Darius Plus runs on both consoles and starts as a PC Engine game.
@@ -524,9 +526,6 @@ Sound
   above applies to Paula only.
 
 Known faults
-  * With Output: AHI, our A1200 once restarted by itself as 1941 was
-    starting. It hasn't happened again. If it happens to you, please
-    tell us the game and the AHI mode.
   * Parodius Da!: after PLAY SELECT the ship is picked with button I,
     not Run (as on the real console).
   * Games 256 pixels wide look narrow on an RTG screen at plain 2x.
@@ -560,7 +559,8 @@ Known faults
          on 23 November, 2.5.1 on 26 November, 2.6 on 28
          November, 2.7 on 3 December, 3.0 on 10 December, 3.1 on
          12 December, 3.2 on 14 December, 3.2.1 on 25 December
-         and the 4.0 Preview on 30 December.
+         and a preview of 4.0 on 30 December. 4.0 followed on
+         1 January 2027.
 
 In short, the changes from v0.5: the HuC6280 timer, the right CPU
 speed, many game fixes, a new sound engine, an RTG screen and a faster

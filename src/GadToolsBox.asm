@@ -939,7 +939,7 @@ MainMenuWTitle:
 	IFEQ	NO_REL32
 	IFEQ	NO_REL321
 	IFEQ	NO_REL40
-    DC.B    'AmiPC-Engine Emulator v4.0 Preview'
+    DC.B    'AmiPC-Engine Emulator v4.0'
 	ELSE
     DC.B    'AmiPC-Engine Emulator v3.2.1'
 	ENDC
@@ -1014,7 +1014,7 @@ MainMenuWTitle:
 	IFEQ	NO_REL32
 	IFEQ	NO_REL321
 	IFEQ	NO_REL40
-    DC.B    'AmiPC-Engine Emulator v4.0 Preview'
+    DC.B    'AmiPC-Engine Emulator v4.0'
 	ELSE
     DC.B    'AmiPC-Engine Emulator v3.2.1'
 	ENDC
@@ -2148,7 +2148,7 @@ AboutIText0:
 	IFEQ	NO_REL32
 	IFEQ	NO_REL321
 	IFEQ	NO_REL40
-    DC.B    'AmiPC-Engine Emulator v4.0 Preview',0
+    DC.B    'AmiPC-Engine Emulator v4.0',0
 	ELSE
     DC.B    'AmiPC-Engine Emulator v3.2.1',0
 	ENDC
@@ -2290,7 +2290,7 @@ AboutITextZ:
 	IFEQ	NO_REL32
 	IFEQ	NO_REL321
 	IFEQ	NO_REL40
-    DC.B    'Version 4.0 Preview: z00p',0
+    DC.B    'Version 4.0: z00p',0
 	ELSE
     DC.B    'Version 3.2.1: z00p',0
 	ENDC

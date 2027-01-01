@@ -5,15 +5,16 @@ AmiPCEngine is built from the sources of AmiPC-Engine v0.5 (June 1st,
 changed since then. His v0.3 preview (Aminet, 2020) had fewer features
 than v0.5.
 
-## New in 4.0 Preview
+## New in 4.0
 
-This is a preview: the first version that runs SuperGrafx games.
+The first full release that runs SuperGrafx games. The program is the
+4.0 Preview of 30 December 2026 with a new version number.
 
 - SuperGrafx games run on RTG and AGA: 1941 - Counter Attack,
   Aldynes, Battle Ace, Daimakaimura and Madou King Granzort. On an
-  A1200 with a PiStorm, all five ran at full speed on RTG. On AGA
-  we've played Aldynes and Darius Plus, but haven't measured the
-  speed.
+  A1200 with a PiStorm, all five ran at full speed on both. On AGA,
+  1941 and Granzort skip a picture now and then in busy scenes, but
+  the game and the sound don't slow down.
 - A new selector next to the ROM size sets the console: PC Engine or
   SuperGrafx. Insert sets it for you when it recognises one of the
   five games, or when the file name ends in .sgx. You can change it

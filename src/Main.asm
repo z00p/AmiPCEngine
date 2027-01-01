@@ -955,6 +955,12 @@ Vamos:
 NF_Menu:
 	IFND	EMBED
 	JMP	MenuLaunch	; EMBED build (build_embed.sh): skip the menu, run GameCart
+	ELSE
+	MOVEQ	#0,D0			; (the menu opens it otherwise: AhiPrefsMode reads AHI Prefs' default with it, and called
+	LEA	DosNom,A1		; through a base of 0 before, which crashed every AHIMODE=AUTO test run)
+	MOVE.L	$4.W,A6
+	JSR	-$228(A6)		; OpenLibrary
+	MOVE.L	D0,_DosBase
 	ENDC
 	IFEQ	NO_RTG
 	SUB.L	A0,A0		; EMBED builds: RTG from the CLI word or RTGFORCE
@@ -1012,7 +1018,7 @@ NF_Menu:
 	IFEQ	NO_REL32
 	IFEQ	NO_REL321
 	IFEQ	NO_REL40
-	DC.B	"$VER:AmiPC-Engine Emulator v4.0 Preview (30.12.26)",0,0
+	DC.B	"$VER:AmiPC-Engine Emulator v4.0 (1.1.27)",0,0
 	ELSE
 	DC.B	"$VER:AmiPC-Engine Emulator v3.2.1 (25.12.26)",0,0
 	ENDC
